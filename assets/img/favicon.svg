@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="HR Portal">
+  <defs>
+    <clipPath id="r">
+      <rect width="32" height="32" rx="7" ry="7"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="32" height="32" fill="#003B6D"/>
+    <rect y="28" width="32" height="4" fill="#669ACC"/>
+  </g>
+  <text x="16" y="20.5"
+        text-anchor="middle"
+        font-family="Segoe UI, Arial, Helvetica, sans-serif"
+        font-size="14"
+        font-weight="700"
+        fill="#FFFEFE">HR</text>
+</svg>

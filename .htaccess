@@ -1,0 +1,22 @@
+# Disable directory listing
+Options -Indexes
+
+# Protect sensitive files
+<FilesMatch "^\.env">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /hrweb/
+
+    # Block direct access to internal directories
+    RewriteRule ^(config|includes|database|models|middleware|routes)/ - [F,L]
+
+    # Allow real files and directories (assets, uploads via PHP only)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+
+    # Route everything else through the front controller
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>

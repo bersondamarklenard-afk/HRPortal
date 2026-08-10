@@ -1,0 +1,26 @@
+# Environment
+.env
+config/database.local.php
+
+# Uploads (user-generated content)
+uploads/*
+!uploads/.gitkeep
+!uploads/*/
+!uploads/*/.gitkeep
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+logs/
+storage/logs/
+*.log
+
+# Dependencies (if added later)
+/vendor/
+/node_modules/

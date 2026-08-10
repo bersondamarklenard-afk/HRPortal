@@ -1,0 +1,563 @@
+/* Employee Portal — complementary styles on top of dashboard.css */
+
+.employee-portal-body {
+    overflow-x: hidden;
+}
+
+.employee-avatar {
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.employee-avatar.has-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.profile-summary-avatar.employee-avatar {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+}
+
+.stat-value-sm {
+    font-size: 1.15rem !important;
+    line-height: 1.3 !important;
+    word-break: break-word;
+}
+
+.employee-pending-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #9a3412;
+    background: rgba(234, 88, 12, 0.12);
+}
+
+.employee-dashboard {
+    padding-bottom: 1rem;
+}
+
+.employee-dashboard .dashboard-panels {
+    margin-bottom: 0;
+    align-items: flex-start;
+}
+
+.employee-dashboard .emp-dash-announce-panel,
+.employee-dashboard .emp-dash-requests-panel {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+}
+
+/* Compact list body — size to content, not an empty tall box */
+.employee-dashboard .emp-dash-announce-panel .emp-dash-announce-body {
+    flex: 0 1 auto;
+    max-height: none;
+    padding: 0.65rem 0.75rem 0.75rem;
+}
+
+.employee-dashboard .emp-dash-requests-panel .dashboard-preview-body {
+    flex: 0 1 auto;
+    max-height: none;
+}
+
+.employee-dashboard .emp-dash-announce-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.employee-dashboard .emp-dash-announce-item {
+    display: block;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--background, #f7f9fc);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.employee-dashboard .emp-dash-announce-item:hover,
+.employee-dashboard .emp-dash-announce-item:focus-visible {
+    border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+    outline: none;
+}
+
+.employee-dashboard .emp-dash-announce-item.is-important {
+    border-left: 3px solid #c2410c;
+}
+
+.employee-dashboard .emp-dash-announce-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+}
+
+.employee-dashboard .emp-dash-announce-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text);
+    letter-spacing: -0.01em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+.employee-dashboard .emp-dash-announce-badge {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #9a3412;
+    background: rgba(234, 88, 12, 0.12);
+    line-height: 1.3;
+}
+
+.employee-dashboard .emp-dash-announce-excerpt {
+    margin: 0.35rem 0 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    word-break: break-word;
+}
+
+.employee-dashboard .emp-dash-announce-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.45rem;
+    font-size: 0.72rem;
+    line-height: 1.3;
+    color: var(--text-muted);
+}
+
+.employee-dashboard .emp-dash-announce-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    font-weight: 500;
+    color: var(--primary);
+    white-space: nowrap;
+}
+
+.employee-dashboard .emp-dash-announce-item:hover .emp-dash-announce-more {
+    text-decoration: underline;
+}
+
+.employee-dashboard .emp-dash-announce-panel .dashboard-preview-footer,
+.employee-dashboard .emp-dash-requests-panel .dashboard-preview-footer {
+    padding-top: 0.65rem;
+    padding-bottom: 0.75rem;
+}
+
+@media (max-width: 575.98px) {
+    .employee-dashboard .emp-dash-announce-item {
+        padding: 0.65rem 0.75rem;
+    }
+
+    .employee-dashboard .emp-dash-announce-title {
+        font-size: 0.875rem;
+    }
+
+    .employee-dashboard .emp-dash-announce-meta {
+        flex-wrap: wrap;
+    }
+}
+
+/* ========== Employee Profile (self-service) ========== */
+
+.emp-profile {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding-bottom: 0.75rem;
+}
+
+.emp-profile-header {
+    margin-bottom: 0.85rem !important;
+}
+
+.emp-profile-header h2 {
+    margin-bottom: 0.15rem;
+}
+
+.emp-profile-header p {
+    margin-bottom: 0;
+}
+
+.emp-profile-grid {
+    display: grid;
+    grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+    gap: 0.85rem;
+    align-items: start;
+}
+
+.emp-profile-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.emp-profile-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.85rem;
+    align-items: stretch;
+}
+
+.emp-profile-card {
+    margin: 0;
+    height: auto;
+}
+
+.emp-profile-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 1.1rem 1rem 1rem;
+}
+
+.emp-profile-avatar {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: rgba(0, 59, 109, 0.1);
+    color: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    font-weight: 600;
+    overflow: hidden;
+    margin-bottom: 0.65rem;
+    flex-shrink: 0;
+}
+
+.emp-profile-avatar.has-photo img,
+.emp-profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.emp-profile-name {
+    margin: 0 0 0.15rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.3;
+    word-break: break-word;
+}
+
+.emp-profile-role {
+    margin: 0 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.emp-profile-meta {
+    width: 100%;
+    margin: 0.75rem 0 0;
+    padding: 0.75rem 0 0;
+    border-top: 1px solid var(--border);
+    display: grid;
+    gap: 0.55rem;
+    text-align: left;
+}
+
+.emp-profile-meta dt {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.emp-profile-meta dd {
+    margin: 0.1rem 0 0;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--text);
+    word-break: break-word;
+}
+
+.emp-photo-form {
+    width: 100%;
+    margin-top: 0.85rem;
+}
+
+.emp-photo-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.emp-photo-choose {
+    cursor: pointer;
+    margin: 0;
+    font-size: 0.85rem !important;
+    padding: 0.45rem 0.85rem !important;
+}
+
+.emp-photo-hint {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+.emp-photo-preview-note {
+    margin: 0 0 0.35rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--primary);
+}
+
+.emp-photo-confirm-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: center;
+}
+
+.emp-photo-confirm-btns .btn {
+    font-size: 0.85rem;
+    padding: 0.45rem 0.75rem;
+}
+
+.employee-photo-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+}
+
+.emp-profile-panel-header {
+    padding: 0.75rem 1rem 0.55rem !important;
+    min-height: 0;
+    align-items: baseline;
+}
+
+.emp-profile-panel-header h5 {
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+.emp-profile-panel-body {
+    padding: 0.55rem 1rem 1rem !important;
+}
+
+.emp-profile-details {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem 1rem;
+}
+
+.emp-profile-field {
+    min-width: 0;
+}
+
+.emp-profile-label {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-bottom: 0.15rem;
+}
+
+.emp-profile-value {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.emp-profile-form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.emp-profile-form-stack .form-label {
+    margin-bottom: 0.3rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.emp-profile-form-stack .form-control {
+    height: 38px;
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+}
+
+.emp-profile-textarea {
+    height: auto !important;
+    min-height: 64px;
+    resize: vertical;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+}
+
+.emp-profile-pass-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.65rem;
+}
+
+.employee-profile-form .form-control {
+    border-radius: var(--radius-sm);
+}
+
+@media (max-width: 991.98px) {
+    .emp-profile-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .emp-profile-identity {
+        flex-direction: row;
+        flex-wrap: wrap;
+        text-align: left;
+        align-items: center;
+        gap: 0.75rem 1rem;
+        padding: 1rem;
+    }
+
+    .emp-profile-avatar {
+        margin-bottom: 0;
+    }
+
+    .emp-profile-name,
+    .emp-profile-role {
+        flex: 1 1 140px;
+    }
+
+    .emp-profile-meta {
+        flex: 1 1 100%;
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0.55rem 1rem;
+        margin-top: 0.25rem;
+        padding-top: 0.75rem;
+    }
+
+    .emp-photo-form {
+        flex: 1 1 100%;
+        margin-top: 0.25rem;
+    }
+
+    .emp-photo-actions {
+        align-items: flex-start;
+    }
+
+    .emp-photo-confirm-btns {
+        justify-content: flex-start;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .emp-profile-split {
+        grid-template-columns: 1fr;
+    }
+
+    .emp-profile-details {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .emp-profile-pass-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 479.98px) {
+    .emp-profile-details {
+        grid-template-columns: 1fr;
+    }
+
+    .emp-profile-meta {
+        grid-template-columns: 1fr;
+    }
+}
+
+.employee-dashboard .dashboard-preview-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.admin-form-field textarea.form-control {
+    height: auto;
+    min-height: 96px;
+    padding-top: 0.65rem;
+    padding-bottom: 0.65rem;
+}
+
+.admin-form-field .form-select,
+.admin-form-field select.form-control {
+    height: 42px;
+}
+
+.admin-form-grid[data-emp-request-form] {
+    grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 575.98px) {
+    .admin-form-grid[data-emp-request-form] {
+        grid-template-columns: 1fr;
+    }
+}
+
+.admin-form-dialog--admin .admin-form-full {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 767.98px) {
+    .employee-dashboard .dashboard-preview-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .page-header-actions .add-btn,
+    .page-header > .add-btn {
+        width: 100%;
+        justify-content: center;
+    }
+}
