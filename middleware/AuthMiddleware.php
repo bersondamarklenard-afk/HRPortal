@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Authentication middleware — ensures user is logged in.
- * Enforces temporary-password change, then incomplete self-registration profile.
+ * Enforces first-time login setup, then incomplete self-registration profile.
  */
 class AuthMiddleware
 {
@@ -26,7 +26,7 @@ class AuthMiddleware
             if (in_array($path, $allowed, true)) {
                 return;
             }
-            flash('error', 'You must set a new password before continuing.');
+            flash('error', 'Please complete first-time setup by setting a new password before continuing.');
             redirect('account/change-password');
         }
 

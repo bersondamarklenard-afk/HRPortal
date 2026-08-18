@@ -523,6 +523,17 @@ class Employee extends BaseModel
 
     public function update(int $id, array $data): void
     {
+        $existing = $this->findById($id);
+        if ($existing === null) {
+            return;
+        }
+
+        if (function_exists('canModifyEmployeeRecord') && !canModifyEmployeeRecord($existing)) {
+            throw new RuntimeException(
+                'The Primary Administrator cannot be modified from the Employee Management system.'
+            );
+        }
+
         // Get first the user_id
         $stmt = $this->db->prepare("
             SELECT user_id
@@ -597,50 +608,255 @@ class Employee extends BaseModel
     }
 
     /**
-     * Delete Employee
+     * Permanently delete an employee profile and linked user account.
+     * Prefer deleteByIdDetailed() for structured results.
+     *
+     * @throws RuntimeException when deletion cannot proceed
      */
     public function delete(int $id): void
     {
-        $stmt = $this->db->prepare("
-            SELECT user_id
-            FROM employees
-            WHERE id = ?
-        ");
-
-        $stmt->execute([$id]);
-
-        $employee = $stmt->fetch();
-
-        if (!$employee) {
-            return;
+        $result = $this->deleteByIdDetailed($id);
+        if (!$result['ok']) {
+            throw new RuntimeException((string) ($result['message'] ?? 'Unable to delete this employee.'));
         }
+    }
+
+    /**
+     * Permanently delete employee + linked login, handling related rows safely.
+     *
+     * Cascades (via FKs): employee_requests, notifications, password_reset_tokens, user_roles.
+     * Announcements authored by the user cascade with user deletion.
+     * request_deletion_logs keeps audit name fields; deleted_by_user_id is nulled (SET NULL).
+     *
+     * @return array{ok: bool, message: string, code: string, was_pending: bool, employee_id: int}
+     */
+    public function deleteByIdDetailed(int $id): array
+    {
+        if ($id <= 0) {
+            return [
+                'ok'          => false,
+                'message'     => 'Invalid employee.',
+                'code'        => 'invalid_id',
+                'was_pending' => false,
+                'employee_id' => 0,
+            ];
+        }
+
+        $employee = $this->findById($id);
+        if ($employee === null) {
+            return [
+                'ok'          => false,
+                'message'     => 'Employee not found.',
+                'code'        => 'not_found',
+                'was_pending' => false,
+                'employee_id' => $id,
+            ];
+        }
+
+        $userId = (int) ($employee['user_id'] ?? 0);
+        $email = strtolower(trim((string) ($employee['email'] ?? '')));
+        $role = (string) ($employee['role'] ?? '');
+        $wasPending = !self::isProfileComplete($employee);
+        $currentUserId = (int) (authUserId() ?? 0);
+
+        if ($userId <= 0) {
+            return [
+                'ok'          => false,
+                'message'     => 'Employee account is missing a linked login.',
+                'code'        => 'missing_user',
+                'was_pending' => $wasPending,
+                'employee_id' => $id,
+            ];
+        }
+
+        if ($currentUserId > 0 && $userId === $currentUserId) {
+            return [
+                'ok'          => false,
+                'message'     => 'You cannot delete your own employee account while signed in.',
+                'code'        => 'self_delete',
+                'was_pending' => $wasPending,
+                'employee_id' => $id,
+            ];
+        }
+
+        if (function_exists('isPrimaryAdministratorEmail') && isPrimaryAdministratorEmail($email)) {
+            return [
+                'ok'          => false,
+                'message'     => 'The Primary Administrator cannot be removed from the Employee Management system.',
+                'code'        => 'primary_admin',
+                'was_pending' => $wasPending,
+                'employee_id' => $id,
+            ];
+        }
+
+        if ($role === ROLE_HR) {
+            try {
+                $adminCount = (new User())->countAdministrators();
+            } catch (Throwable) {
+                $adminCount = 1;
+            }
+            if ($adminCount <= 1) {
+                return [
+                    'ok'          => false,
+                    'message'     => 'This is the only administrator account and cannot be deleted.',
+                    'code'        => 'last_admin',
+                    'was_pending' => $wasPending,
+                    'employee_id' => $id,
+                ];
+            }
+        }
+
+        $profilePhoto = trim((string) ($employee['profile_photo'] ?? ''));
 
         $this->db->beginTransaction();
 
         try {
+            // Detach optional links that may still RESTRICT user deletion on older schemas.
+            $this->detachUserBeforeDelete($userId);
 
-            $stmt = $this->db->prepare("
-                DELETE FROM employees
-                WHERE id = ?
-            ");
+            // Remove employee first (cascade requests). Login user deleted next.
+            $stmt = $this->db->prepare('DELETE FROM employees WHERE id = :id');
+            $stmt->execute(['id' => $id]);
 
-            $stmt->execute([$id]);
+            $stmt = $this->db->prepare('DELETE FROM users WHERE id = :id');
+            $stmt->execute(['id' => $userId]);
 
-            $stmt = $this->db->prepare("
-                DELETE FROM users
-                WHERE id = ?
-            ");
-
-            $stmt->execute([$employee['user_id']]);
+            if ($stmt->rowCount() < 1 && $this->userStillExists($userId)) {
+                throw new RuntimeException(
+                    'Unable to remove the linked user account because related records still reference it.'
+                );
+            }
 
             $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
 
-        } catch(Throwable $e){
+            $this->logEmployeeDeletionError($id, $userId, $e);
 
-            $this->db->rollBack();
+            $code = 'delete_failed';
+            $message = 'Unable to delete this employee because they have existing records that must be handled first.';
+            $sqlState = $e instanceof PDOException ? (string) $e->getCode() : '';
+            $raw = $e->getMessage();
 
-            throw $e;
+            if (str_contains($raw, '1451') || $sqlState === '23000') {
+                $code = 'fk_constraint';
+                $message = 'Unable to delete this employee because related records still depend on their account.';
+            } elseif ($e instanceof RuntimeException) {
+                $message = $e->getMessage();
+                $code = 'runtime';
+            }
 
+            return [
+                'ok'          => false,
+                'message'     => $message,
+                'code'        => $code,
+                'was_pending' => $wasPending,
+                'employee_id' => $id,
+            ];
+        }
+
+        // Files after successful DB commit (best-effort).
+        $this->deleteEmployeeUploadFiles($profilePhoto, $id);
+
+        return [
+            'ok'          => true,
+            'message'     => $wasPending
+                ? 'Pending registration removed successfully.'
+                : 'Employee deleted successfully.',
+            'code'        => 'deleted',
+            'was_pending' => $wasPending,
+            'employee_id' => $id,
+        ];
+    }
+
+    private function userStillExists(int $userId): bool
+    {
+        try {
+            $stmt = $this->db->prepare('SELECT id FROM users WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $userId]);
+
+            return (bool) $stmt->fetch();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Clear optional FK references that block user deletion on strict schemas.
+     */
+    private function detachUserBeforeDelete(int $userId): void
+    {
+        // Pivot (present in some environments).
+        try {
+            $stmt = $this->db->prepare('DELETE FROM user_roles WHERE user_id = :uid');
+            $stmt->execute(['uid' => $userId]);
+        } catch (Throwable) {
+            // Table may not exist.
+        }
+
+        // Keep audit text (deleted_by_name); only clear the FK pointer if allowed.
+        try {
+            $stmt = $this->db->prepare('
+                UPDATE request_deletion_logs
+                SET deleted_by_user_id = NULL
+                WHERE deleted_by_user_id = :uid
+            ');
+            $stmt->execute(['uid' => $userId]);
+        } catch (Throwable) {
+            // Column may still be NOT NULL / table missing — user deletion may still fail with clear message.
+        }
+    }
+
+    /**
+     * Best-effort removal of profile photo and any leftover request attachments for this employee.
+     */
+    private function deleteEmployeeUploadFiles(string $profilePhotoRelative, int $employeeId): void
+    {
+        if ($profilePhotoRelative !== '') {
+            $this->safeUnlinkUpload($profilePhotoRelative);
+        }
+
+        // Request form files may remain after cascade if paths aren't tracked post-delete;
+        // there is nothing to look up after rows are gone. Ignore.
+        unset($employeeId);
+    }
+
+    private function safeUnlinkUpload(string $relativePath): void
+    {
+        $relative = str_replace(['\\', "\0"], ['/', ''], trim($relativePath));
+        if (
+            $relative === ''
+            || str_contains($relative, '..')
+            || !str_starts_with($relative, UPLOAD_BASE . '/')
+        ) {
+            return;
+        }
+
+        $absolute = ROOT_PATH . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+        if (is_file($absolute)) {
+            @unlink($absolute);
+        }
+    }
+
+    private function logEmployeeDeletionError(int $employeeId, int $userId, Throwable $e): void
+    {
+        try {
+            $dir = ROOT_PATH . '/storage/logs';
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            $line = sprintf(
+                "[%s] employee_delete failed employee_id=%d user_id=%d error=%s\n",
+                date('Y-m-d H:i:s'),
+                $employeeId,
+                $userId,
+                $e->getMessage()
+            );
+            @file_put_contents($dir . '/employee-deletions.log', $line, FILE_APPEND | LOCK_EX);
+        } catch (Throwable) {
+            // ignore logging failures
         }
     }
 

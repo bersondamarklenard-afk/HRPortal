@@ -75,6 +75,8 @@ $hasFilters = $search !== '' || $department !== '' || $role !== '';
                         $systemRole = (string) ($employee['role'] ?? ROLE_EMPLOYEE);
                         $isAdmin = $systemRole === ROLE_HR;
                         $roleLabel = $isAdmin ? 'Administrator' : 'Employee';
+                        $email = (string) ($employee['email'] ?? '');
+                        $isPrimary = isPrimaryAdministratorEmail($email);
                     ?>
                     <tr class="employee-row-item">
                         <td class="employee-col-avatar" data-label="">
@@ -126,25 +128,28 @@ $hasFilters = $search !== '' || $department !== '' || $role !== '';
                                     <i class="bi bi-eye" aria-hidden="true"></i>
                                     <span class="emp-action-label">View</span>
                                 </a>
-                                <a
-                                    href="<?= url('hr/employees/edit/' . (int) $employee['id']) ?>"
-                                    class="emp-action-btn emp-action-btn--edit"
-                                    title="Edit"
-                                    aria-label="Edit <?= e($fullName) ?>">
-                                    <i class="bi bi-pencil" aria-hidden="true"></i>
-                                    <span class="emp-action-label">Edit</span>
-                                </a>
-                                <button
-                                    type="button"
-                                    class="emp-action-btn emp-action-btn--delete"
-                                    title="Delete"
-                                    aria-label="Delete <?= e($fullName) ?>"
-                                    data-delete-employee
-                                    data-delete-url="<?= e($deleteUrl) ?>"
-                                    data-delete-name="<?= e($fullName) ?>">
-                                    <i class="bi bi-trash" aria-hidden="true"></i>
-                                    <span class="emp-action-label">Delete</span>
-                                </button>
+                                <?php if (!$isPrimary): ?>
+                                    <a
+                                        href="<?= url('hr/employees/edit/' . (int) $employee['id']) ?>"
+                                        class="emp-action-btn emp-action-btn--edit"
+                                        title="Edit"
+                                        aria-label="Edit <?= e($fullName) ?>">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                        <span class="emp-action-label">Edit</span>
+                                    </a>
+                                    <button
+                                        type="button"
+                                        class="emp-action-btn emp-action-btn--delete"
+                                        title="Delete"
+                                        aria-label="Delete <?= e($fullName) ?>"
+                                        data-delete-employee
+                                        data-delete-url="<?= e($deleteUrl) ?>"
+                                        data-delete-name="<?= e($fullName) ?>"
+                                        data-delete-email="<?= e($email) ?>">
+                                        <i class="bi bi-trash" aria-hidden="true"></i>
+                                        <span class="emp-action-label">Delete</span>
+                                    </button>
+                                <?php endif; ?>
                             </div>
                         </td>
                     </tr>

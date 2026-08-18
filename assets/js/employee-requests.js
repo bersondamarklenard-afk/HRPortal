@@ -287,6 +287,7 @@
             openDetailId = 0;
         }
         modal.classList.remove('is-open');
+        modal.classList.remove('is-submitting');
         modal.setAttribute('aria-hidden', 'true');
         window.setTimeout(function () {
             if (!modal.classList.contains('is-open')) {
@@ -299,6 +300,55 @@
         ) {
             unlockScroll();
         }
+    }
+
+    function setFormSubmitting(active) {
+        isSubmitting = active;
+
+        if (!formModal || !form) {
+            return;
+        }
+
+        formModal.classList.toggle('is-submitting', active);
+
+        var submitBtn = form.querySelector('[data-emp-request-submit]');
+        var labelEl = form.querySelector('[data-emp-request-submit-label]');
+        var loadingEl = form.querySelector('[data-emp-request-submit-loading]');
+        var closeControls = formModal.querySelectorAll('[data-emp-request-form-close]');
+
+        if (submitBtn) {
+            submitBtn.disabled = active;
+            submitBtn.setAttribute('aria-busy', active ? 'true' : 'false');
+        }
+        if (labelEl) {
+            labelEl.hidden = active;
+        }
+        if (loadingEl) {
+            loadingEl.hidden = !active;
+        }
+
+        closeControls.forEach(function (btn) {
+            if (btn.tagName === 'BUTTON') {
+                btn.disabled = active;
+            }
+        });
+
+        form.querySelectorAll('input, select, textarea, button').forEach(function (el) {
+            if (el === submitBtn) {
+                return;
+            }
+            if (el.matches('[data-emp-request-form-close]')) {
+                return;
+            }
+            // Keep cancel disabled via closeControls; disable fields only.
+            if (el.type === 'submit') {
+                return;
+            }
+            if (el.tagName === 'BUTTON' && el.getAttribute('type') !== 'submit') {
+                return;
+            }
+            el.disabled = active;
+        });
     }
 
     function statusClass(status) {
@@ -372,6 +422,22 @@
             } else {
                 attSection.hidden = true;
                 attLink.removeAttribute('href');
+            }
+        }
+
+        var reviewAttSection = detailModal.querySelector('[data-emp-detail-review-attachment-section]');
+        var reviewAttLink = detailModal.querySelector('[data-emp-detail-review-attachment]');
+        var reviewAttName = detailModal.querySelector('[data-emp-detail-review-attachment-name]');
+        if (reviewAttSection && reviewAttLink) {
+            if (data.review_attachment_url) {
+                reviewAttSection.hidden = false;
+                reviewAttLink.href = data.review_attachment_url;
+                if (reviewAttName) {
+                    reviewAttName.textContent = data.review_attachment_name || 'HR supporting document';
+                }
+            } else {
+                reviewAttSection.hidden = true;
+                reviewAttLink.removeAttribute('href');
             }
         }
     }
@@ -647,7 +713,7 @@
             var body = new FormData(form);
             body.set('_token', csrf);
 
-            isSubmitting = true;
+            setFormSubmitting(true);
             fetch(storeUrl, {
                 method: 'POST',
                 headers: {
@@ -667,15 +733,18 @@
                 })
                 .then(function (payload) {
                     showToast(payload.message || 'Request submitted.');
+                    setFormSubmitting(false);
+                    if (form) {
+                        form.reset();
+                        toggleLeaveFields();
+                    }
                     closeModal(formModal);
                     loadResults({ page: 1 });
                 })
                 .catch(function (error) {
+                    setFormSubmitting(false);
                     showFormError(error.message || 'Unable to submit.');
                     showToast(error.message || 'Unable to submit.', true);
-                })
-                .finally(function () {
-                    isSubmitting = false;
                 });
         });
     }

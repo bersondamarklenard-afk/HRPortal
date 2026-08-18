@@ -7,11 +7,18 @@ declare(strict_types=1);
  */
 
 /**
- * Hash a plain-text password using bcrypt.
+ * Hash a plain-text password using bcrypt (PASSWORD_DEFAULT).
+ *
+ * @throws RuntimeException when hashing fails
  */
 function hashPassword(string $password): string
 {
-    return password_hash($password, PASSWORD_DEFAULT);
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    if (!is_string($hash) || $hash === '') {
+        throw new RuntimeException('Unable to hash password securely.');
+    }
+
+    return $hash;
 }
 
 /**
@@ -19,6 +26,16 @@ function hashPassword(string $password): string
  */
 function verifyPassword(string $password, string $hash): bool
 {
+    $hash = trim($hash);
+    if ($hash === '' || $password === '') {
+        return false;
+    }
+
+    // Reject non-bcrypt / corrupted hashes so we never soft-fail oddly.
+    if (!str_starts_with($hash, '$2y$') && !str_starts_with($hash, '$2a$') && !str_starts_with($hash, '$2b$')) {
+        return false;
+    }
+
     return password_verify($password, $hash);
 }
 

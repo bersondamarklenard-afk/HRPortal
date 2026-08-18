@@ -144,6 +144,12 @@ $router->get(
     ['auth', 'hr']
 );
 
+$router->post(
+    'hr/employees/delete/{id}',
+    [EmployeeController::class, 'delete'],
+    ['auth', 'hr']
+);
+
 $router->get(
     'hr/realtime/employees',
     [RealtimeController::class, 'employees'],

@@ -34,12 +34,12 @@
         // ignore
     }
 
-    function showToast(message) {
+    function showToast(message, isError) {
         if (!toastEl || !message) {
             return;
         }
         toastEl.textContent = message;
-        toastEl.classList.remove('is-error');
+        toastEl.classList.toggle('is-error', !!isError);
         toastEl.hidden = false;
         requestAnimationFrame(function () {
             toastEl.classList.add('is-visible');
@@ -518,7 +518,10 @@
     var isSubmitting = false;
     var scrollLocked = false;
     var pendingUrl = '';
+    var pendingName = '';
+    var pendingEmail = '';
     var lastFocus = null;
+    var csrfToken = root.getAttribute('data-csrf') || '';
 
     function lockDeleteScroll() {
         if (scrollLocked) {
@@ -581,14 +584,31 @@
         modal.classList.toggle('is-submitting', active);
     }
 
-    function openModal(url, name) {
+    function setDeleteError(text) {
+        var err = modal.querySelector('[data-delete-confirm-error]');
+        if (!err) {
+            return;
+        }
+        if (text) {
+            err.textContent = text;
+            err.hidden = false;
+        } else {
+            err.textContent = '';
+            err.hidden = true;
+        }
+    }
+
+    function openModal(url, name, email) {
         if (!url || isOpen) {
             return;
         }
 
         pendingUrl = url;
+        pendingName = name || '';
+        pendingEmail = email || '';
         lastFocus = document.activeElement;
         setSubmitting(false);
+        setDeleteError('');
 
         var isPendingTab = getTab() === 'pending';
         if (titleEl) {
@@ -598,19 +618,17 @@
         }
         if (messageEl) {
             messageEl.textContent = isPendingTab
-                ? 'This pending registration and login will be removed. This action cannot be undone.'
-                : 'This employee record will be permanently deleted. This action cannot be undone.';
+                ? 'This pending registration and login will be removed.'
+                : 'This employee record and login access will be permanently deleted.';
         }
 
-        if (nameEl) {
-            var trimmed = String(name || '').trim();
-            if (trimmed) {
-                nameEl.textContent = trimmed;
-                nameEl.hidden = false;
-            } else {
-                nameEl.textContent = '';
-                nameEl.hidden = true;
-            }
+        var nameDd = modal.querySelector('[data-delete-confirm-name]');
+        var emailDd = modal.querySelector('[data-delete-confirm-email]');
+        if (nameDd) {
+            nameDd.textContent = String(pendingName || '—').trim() || '—';
+        }
+        if (emailDd) {
+            emailDd.textContent = String(pendingEmail || '—').trim() || '—';
         }
 
         modal.hidden = false;
@@ -637,6 +655,9 @@
 
         isOpen = false;
         pendingUrl = '';
+        pendingName = '';
+        pendingEmail = '';
+        setDeleteError('');
         modal.classList.remove('is-open');
         modal.setAttribute('aria-hidden', 'true');
         unlockDeleteScroll();
@@ -656,7 +677,51 @@
             return;
         }
         setSubmitting(true);
-        window.location.href = pendingUrl;
+        setDeleteError('');
+
+        var body = new URLSearchParams();
+        body.set('_token', csrfToken);
+
+        fetch(pendingUrl, {
+            method: 'POST',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            credentials: 'same-origin',
+            body: body.toString()
+        })
+            .then(function (res) {
+                return res.json().then(function (payload) {
+                    return { res: res, payload: payload || {} };
+                }).catch(function () {
+                    return {
+                        res: res,
+                        payload: { ok: false, message: 'Unexpected server response. Please try again.' }
+                    };
+                });
+            })
+            .then(function (result) {
+                var payload = result.payload;
+                if (!result.res.ok || !payload.ok) {
+                    throw new Error(payload.message || 'Unable to delete this employee.');
+                }
+                showToast(payload.message || 'Employee deleted successfully.', false);
+                if (typeof payload.pending_count === 'number') {
+                    updatePendingBadge(payload.pending_count);
+                }
+                isSubmitting = false;
+                setSubmitting(false);
+                closeModal();
+                loadResults({ page: currentPage });
+            })
+            .catch(function (err) {
+                setSubmitting(false);
+                var msg = err && err.message ? err.message : 'Unable to delete this employee.';
+                setDeleteError(msg);
+                showToast(msg, true);
+            });
     }
 
     root.addEventListener('click', function (event) {
@@ -666,7 +731,8 @@
             event.stopPropagation();
             openModal(
                 trigger.getAttribute('data-delete-url') || '',
-                trigger.getAttribute('data-delete-name') || ''
+                trigger.getAttribute('data-delete-name') || '',
+                trigger.getAttribute('data-delete-email') || ''
             );
             return;
         }

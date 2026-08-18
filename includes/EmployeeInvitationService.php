@@ -178,7 +178,9 @@ class EmployeeInvitationService
             : '12345678';
         $loginUrl = url('login');
         $accountEmail = strtolower(trim((string) ($employee['email'] ?? '')));
-        $logoUrl = asset('img/favicon.svg');
+        // Public absolute URL when available; otherwise CID (embedded by MailService).
+        $logoUrl = function_exists('mailLogoSrc') ? mailLogoSrc() : mailLogoUrl();
+        $logoAlt = mailLogoAlt();
 
         $firstName = trim((string) ($employee['first_name'] ?? ''));
         $isPlaceholder = strcasecmp($firstName, 'Pending') === 0
@@ -189,37 +191,40 @@ class EmployeeInvitationService
             $subject = 'Welcome to the Human Resource Management System';
             $headline = 'Complete Your Account Setup';
             $lead = 'Your HR Administrator has registered your account in the Human Resource Management System. '
-                . 'Use the credentials and activation link below to sign in for the first time.';
+                . 'Use the credentials below, then open the login page to sign in for the first time.';
             $steps = [
-                'Click the activation button (or open the login page) and sign in with your email and the default password.',
-                'You will be required to change your password immediately after your first login.',
+                'Click the button below to open the log in page.',
+                'Sign in with your email and the default password, or choose Continue with Google using the same email.',
+                'You will be required to complete first-time setup (set a new password) after signing in.',
                 'Complete your Personal Information and Employment Information when prompted.',
                 'After your profile is complete, you can access the Employee Dashboard.',
             ];
-            $ctaLabel = 'Activate Your Account';
+            $ctaLabel = 'Go to Log In';
         } else {
             $subject = 'Your Human Resource Management System Account is Ready';
             $headline = 'Your Account is Ready';
             $lead = 'Your HR Administrator has created your account and completed your employee profile '
                 . 'in the Human Resource Management System. Use the credentials below for your first login.';
             $steps = [
-                'Click the button below (or go to the login page) and sign in with your email and the default password.',
-                'You will be required to change your password immediately after your first login.',
-                'After setting your password, you can use the Employee Dashboard right away.',
+                'Click the button below to open the log in page.',
+                'Sign in with your email and the default password, or choose Continue with Google using the same email.',
+                'You will be required to complete first-time setup (set a new password) after signing in.',
+                'After setup, you can use the Employee Dashboard right away.',
             ];
-            $ctaLabel = 'Log In to Your Account';
+            $ctaLabel = 'Go to Log In';
         }
 
         $note = 'Your invitation link expires in ' . $this->expiryHours . ' hours. '
             . 'If the link is expired or invalid, you can still sign in at the login page using your '
             . 'registered email address and the default password (' . $defaultPassword . '), '
-            . 'then change your password when prompted.';
+            . 'or Continue with Google with that same email, then complete first-time setup when prompted.';
 
         $payload = [
             'org'              => $org,
             'location'         => $location,
             'systemName'       => $systemName,
             'logoUrl'          => $logoUrl,
+            'logoAlt'          => $logoAlt,
             'headline'         => $headline,
             'greetingName'     => $greetingName,
             'lead'             => $lead,
@@ -246,6 +251,7 @@ class EmployeeInvitationService
      *   location: string,
      *   systemName: string,
      *   logoUrl: string,
+     *   logoAlt: string,
      *   headline: string,
      *   greetingName: string,
      *   lead: string,
@@ -278,6 +284,7 @@ class EmployeeInvitationService
         $location = $h($d['location']);
         $systemName = $h($d['systemName']);
         $logoUrl = $h($d['logoUrl']);
+        $logoAlt = $h($d['logoAlt'] ?? mailLogoAlt());
         $headline = $h($d['headline']);
         $greeting = $h($d['greetingName']);
         $lead = $h($d['lead']);
@@ -307,7 +314,7 @@ class EmployeeInvitationService
   <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;">
     <tr>
       <td style="vertical-align:middle;width:52px;">
-        <img src="{$logoUrl}" width="40" height="40" alt="" style="display:block;border:0;border-radius:10px;background:#ffffff;padding:4px;">
+        <img src="{$logoUrl}" width="48" height="48" alt="{$logoAlt}" style="display:block;border:0;border-radius:10px;background:#ffffff;padding:4px;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;">
       </td>
       <td style="vertical-align:middle;padding-left:12px;">
         <div style="font-size:18px;font-weight:700;color:#ffffff;line-height:1.3;">{$systemName}</div>
@@ -362,7 +369,7 @@ class EmployeeInvitationService
   </p>
 
   <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#64748b;">{$note}</p>
-  <p style="margin:0 0 4px;font-size:12px;line-height:1.5;color:#94a3b8;">If the button does not work, copy and paste this activation link into your browser:</p>
+  <p style="margin:0 0 4px;font-size:12px;line-height:1.5;color:#94a3b8;">If the button does not work, copy and paste this link into your browser:</p>
   <p style="margin:0 0 12px;font-size:12px;line-height:1.5;word-break:break-all;color:#003B6D;">{$safeUrlPlain}</p>
 </td>
 </tr>

@@ -80,7 +80,8 @@ class NotificationMailer
                 ? SYSTEM_DISPLAY_NAME
                 : 'Human Resource Management System'
         );
-        $logoUrl = $h(asset('img/favicon.svg'));
+        $logoUrl = $h(function_exists('mailLogoSrc') ? mailLogoSrc() : mailLogoUrl());
+        $logoAlt = $h(mailLogoAlt());
         $subject = $h($d['subject']);
         $headline = $h($d['headline']);
         $greeting = $h($d['greetingName']);
@@ -121,7 +122,7 @@ class NotificationMailer
   <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;">
     <tr>
       <td style="vertical-align:middle;width:52px;">
-        <img src="{$logoUrl}" width="40" height="40" alt="" style="display:block;border:0;border-radius:10px;background:#ffffff;padding:4px;">
+        <img src="{$logoUrl}" width="48" height="48" alt="{$logoAlt}" style="display:block;border:0;border-radius:10px;background:#ffffff;padding:4px;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;">
       </td>
       <td style="vertical-align:middle;padding-left:12px;">
         <div style="font-size:18px;font-weight:700;color:#ffffff;line-height:1.3;">{$systemName}</div>

@@ -94,32 +94,39 @@ $hasRows = !empty($admins);
                         <td data-label="Date Created"><?= e($created) ?></td>
                         <td class="employee-col-actions" data-label="Actions">
                             <div class="employee-actions" role="group" aria-label="Administrator actions">
-                                <button
-                                    type="button"
-                                    class="emp-action-btn emp-action-btn--edit"
-                                    title="Edit"
-                                    aria-label="Edit <?= e($name) ?>"
-                                    data-admin-edit
-                                    data-id="<?= $id ?>"
-                                    data-name="<?= e($name) ?>"
-                                    data-email="<?= e($email) ?>"
-                                    data-active="<?= $isActive ? '1' : '0' ?>"
-                                    data-is-self="<?= $isSelf ? '1' : '0' ?>"
-                                    data-is-primary="<?= $isPrimary ? '1' : '0' ?>">
-                                    <i class="bi bi-pencil" aria-hidden="true"></i>
-                                    <span class="emp-action-label">Edit</span>
-                                </button>
                                 <?php if ($isPrimary): ?>
                                     <button
                                         type="button"
-                                        class="emp-action-btn emp-action-btn--delete is-disabled"
-                                        title="The Primary Administrator cannot be deleted"
-                                        aria-label="Delete unavailable for Primary Administrator"
+                                        class="emp-action-btn emp-action-btn--edit is-disabled"
+                                        title="The Primary Administrator account cannot be modified"
+                                        aria-label="Edit unavailable for Primary Administrator"
                                         disabled
-                                        data-admin-delete-locked>
+                                        data-admin-edit-locked>
                                         <i class="bi bi-shield-lock" aria-hidden="true"></i>
                                         <span class="emp-action-label">Protected</span>
                                     </button>
+                                <?php else: ?>
+                                    <button
+                                        type="button"
+                                        class="emp-action-btn emp-action-btn--edit"
+                                        title="Edit"
+                                        aria-label="Edit <?= e($name) ?>"
+                                        data-admin-edit
+                                        data-id="<?= $id ?>"
+                                        data-name="<?= e($name) ?>"
+                                        data-email="<?= e($email) ?>"
+                                        data-active="<?= $isActive ? '1' : '0' ?>"
+                                        data-is-self="<?= $isSelf ? '1' : '0' ?>"
+                                        data-is-primary="0">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                        <span class="emp-action-label">Edit</span>
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($isPrimary): ?>
+                                    <span class="admin-action-protected-note" title="System-protected account">
+                                        <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                        Protected account
+                                    </span>
                                 <?php elseif (!$isSelf): ?>
                                     <button
                                         type="button"

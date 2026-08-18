@@ -34,6 +34,12 @@ class AuthController extends BaseController
 
         $google = new GoogleOAuth();
 
+        // Prefill from invitation redirect (?email=) — guests only.
+        $prefillEmail = strtolower(trim((string) ($_GET['email'] ?? '')));
+        if ($prefillEmail !== '' && !filter_var($prefillEmail, FILTER_VALIDATE_EMAIL)) {
+            $prefillEmail = '';
+        }
+
         $this->render(
             'auth/login',
             [
@@ -47,6 +53,8 @@ class AuthController extends BaseController
                 'skipPublicAnnouncementsJs' => true,
                 'googleConfigured'          => $google->isConfigured(),
                 'googleAuthUrl'             => $google->isConfigured() ? url('auth/google') : null,
+                'prefillEmail'              => $prefillEmail,
+                'fromInvitation'            => isset($_GET['invited']),
             ],
             'layouts/public'
         );
@@ -67,7 +75,10 @@ class AuthController extends BaseController
         }
 
         $email = strtolower(trim((string) ($_POST['email'] ?? '')));
+        // Do not trim intentional internal spaces in passwords; only strip wrapping newlines
+        // that some password managers accidentally inject.
         $password = (string) ($_POST['password'] ?? '');
+        $password = str_replace(["\r", "\n"], '', $password);
 
         if ($email === '' || $password === '') {
             flash('danger', 'Email and password are required.');
@@ -84,12 +95,19 @@ class AuthController extends BaseController
             redirect('login');
         }
 
-        if (!verifyPassword($password, (string) $user['password_hash'])) {
+        if (!(bool) $user['is_active']) {
+            flash('danger', 'Your account has been disabled. Please contact your HR Administrator.');
+            redirect('login');
+        }
+
+        $hash = (string) ($user['password_hash'] ?? '');
+        if ($hash === '' || !verifyPassword($password, $hash)) {
             flash('danger', 'Invalid email or password.');
             redirect('login');
         }
 
-        $this->completeLogin($user, AUTH_PROVIDER_PASSWORD, User::needsPasswordChange($user));
+        // First login is gated by durable first_login_completed_at — not default-password alone.
+        $this->completeLogin($user, AUTH_PROVIDER_PASSWORD, User::needsFirstLoginSetup($user));
     }
 
     /**
@@ -197,12 +215,12 @@ class AuthController extends BaseController
             $claims['name'] ?? null
         );
 
-        // Google OAuth does not require the temporary password change flow.
-        $this->completeLogin($user, AUTH_PROVIDER_GOOGLE, false);
+        // First Google login still requires first-time setup when never completed.
+        $this->completeLogin($user, AUTH_PROVIDER_GOOGLE, User::needsFirstLoginSetup($user));
     }
 
     /**
-     * Force change password form (first password login only).
+     * First-time setup form (password change) — only for accounts that have not completed first login.
      */
     public function showChangePassword(): void
     {
@@ -218,6 +236,8 @@ class AuthController extends BaseController
             $this->redirectByRole(authUserRole());
         }
 
+        $viaGoogle = authProvider() === AUTH_PROVIDER_GOOGLE;
+
         $this->render(
             'auth/change-password',
             [
@@ -229,13 +249,15 @@ class AuthController extends BaseController
                 'publicBodyClass'           => 'public-body--login',
                 'publicHtmlClass'           => 'public-html--login',
                 'skipPublicAnnouncementsJs' => true,
+                'viaGoogle'                 => $viaGoogle,
+                'requireCurrentPassword'    => !$viaGoogle,
             ],
             'layouts/public'
         );
     }
 
     /**
-     * Persist a new password when forced on first login.
+     * Complete first-time setup by setting a new permanent password.
      */
     public function updateChangePassword(): void
     {
@@ -262,14 +284,25 @@ class AuthController extends BaseController
         $current = (string) ($_POST['current_password'] ?? '');
         $new = (string) ($_POST['new_password'] ?? '');
         $confirm = (string) ($_POST['confirm_password'] ?? '');
+        $current = str_replace(["\r", "\n"], '', $current);
+        $new = str_replace(["\r", "\n"], '', $new);
+        $confirm = str_replace(["\r", "\n"], '', $confirm);
+        $viaGoogle = authProvider() === AUTH_PROVIDER_GOOGLE;
+        $requireCurrent = !$viaGoogle;
 
-        if ($current === '' || $new === '' || $confirm === '') {
-            flash('danger', 'Please complete all password fields.');
+        if ($new === '' || $confirm === '' || ($requireCurrent && $current === '')) {
+            flash('danger', 'Please complete all required password fields.');
             redirect('account/change-password');
         }
 
         if (strlen($new) < 8) {
             flash('danger', 'New password must be at least 8 characters.');
+            redirect('account/change-password');
+        }
+
+        // bcrypt ignores bytes past 72 — reject so stored credential matches what the user typed.
+        if (strlen($new) > 72) {
+            flash('danger', 'Password must be at most 72 characters.');
             redirect('account/change-password');
         }
 
@@ -292,10 +325,20 @@ class AuthController extends BaseController
             redirect('login');
         }
 
-        // findById includes password_hash after model update
-        if (!verifyPassword($current, (string) ($user['password_hash'] ?? ''))) {
-            flash('danger', 'Current password is incorrect.');
-            redirect('account/change-password');
+        // Double-check durable flag — page is not for returning users.
+        if (!User::needsFirstLoginSetup($user)) {
+            unset($_SESSION[SESSION_MUST_CHANGE_PASSWORD]);
+            if (mustCompleteProfile()) {
+                redirect('employee/onboarding');
+            }
+            $this->redirectByRole(authUserRole());
+        }
+
+        if ($requireCurrent) {
+            if (!verifyPassword($current, (string) ($user['password_hash'] ?? ''))) {
+                flash('danger', 'Current password is incorrect.');
+                redirect('account/change-password');
+            }
         }
 
         if (!$this->userModel->updatePassword($userId, $new)) {
@@ -303,11 +346,23 @@ class AuthController extends BaseController
             redirect('account/change-password');
         }
 
+        // Permanently complete first login (independent of future password resets).
+        $this->userModel->markFirstLoginCompleted($userId);
+
+        // Reload session identity from DB so subsequent checks use the same account.
+        $user = $this->userModel->findById($userId);
+        if ($user === null) {
+            clearAuthSession();
+            destroySession();
+            flash('danger', 'Account not found. Please log in again.');
+            redirect('login');
+        }
+
         unset($_SESSION[SESSION_MUST_CHANGE_PASSWORD]);
         regenerateCsrfToken();
         flash('success', 'Password updated successfully.');
 
-        // Account considered activated once the temporary password is replaced.
+        // Account considered activated once first-time setup finishes.
         (new EmployeeInvitationService())->markActivatedByUserId($userId);
 
         // First-time email-only registrations continue to Completing Profile next.
@@ -316,7 +371,11 @@ class AuthController extends BaseController
         }
 
         // Re-check in case session flag was not set at login (e.g. older sessions).
-        $role = authUserRole();
+        $role = (string) ($user['role'] ?? authUserRole() ?? '');
+        if (in_array($role, [ROLE_HR, ROLE_EMPLOYEE], true)) {
+            $_SESSION[SESSION_USER_ROLE] = $role;
+        }
+
         if ($role === ROLE_EMPLOYEE || $role === ROLE_HR) {
             $profile = (new Employee())->findByUserId($userId);
             if ($profile !== null && !Employee::isProfileComplete($profile)) {
@@ -408,7 +467,10 @@ class AuthController extends BaseController
         regenerateCsrfToken();
 
         if ($forcePasswordChange) {
-            flash('success', 'Please set a new password to continue. The temporary password is for first access only.');
+            flash(
+                'success',
+                'Welcome! Complete first-time setup by choosing a new password before accessing the portal.'
+            );
             redirect('account/change-password');
         }
 
@@ -422,14 +484,33 @@ class AuthController extends BaseController
 
     /**
      * Redirect to the dashboard that matches the authenticated role / workspace.
+     * Pure employees never land on the Administrator area after login/setup.
      */
     private function redirectByRole(?string $role): never
     {
+        if (mustChangePassword()) {
+            redirect('account/change-password');
+        }
+
         if (mustCompleteProfile()) {
             redirect('employee/onboarding');
         }
 
-        // Prefer last session workspace when dual-role.
+        // Prefer fresh role from the current session (set at login).
+        $activeRole = authUserRole() ?? $role;
+
+        if ($activeRole === ROLE_EMPLOYEE) {
+            redirect('employee/dashboard');
+        }
+
+        if ($activeRole === ROLE_HR) {
+            // Dual-role may be in Employee workspace after an explicit switch.
+            if (isActingAsEmployee()) {
+                redirect('employee/dashboard');
+            }
+            redirect('hr/dashboard');
+        }
+
         redirect(authHomePath());
     }
 }

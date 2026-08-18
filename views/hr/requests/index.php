@@ -186,7 +186,7 @@
                 </section>
 
                 <section class="request-detail-section" data-detail-attachment-section hidden>
-                    <h3>Attachments</h3>
+                    <h3>Employee Attachment</h3>
                     <div class="request-attachment-row">
                         <div class="request-attachment-meta">
                             <i class="bi bi-paperclip" aria-hidden="true"></i>
@@ -208,6 +208,37 @@
                                 href="#"
                                 class="btn btn-sm request-attachment-download"
                                 data-detail-attachment-link
+                                download>
+                                <i class="bi bi-download" aria-hidden="true"></i>
+                                Download
+                            </a>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="request-detail-section" data-detail-review-attachment-section hidden>
+                    <h3>HR Supporting Document</h3>
+                    <div class="request-attachment-row">
+                        <div class="request-attachment-meta">
+                            <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+                            <div class="request-attachment-meta-text">
+                                <span class="request-attachment-name" data-detail-review-attachment-name>HR supporting document</span>
+                                <span class="request-attachment-sub" data-detail-review-attachment-sub hidden></span>
+                            </div>
+                        </div>
+                        <div class="request-attachment-actions">
+                            <button
+                                type="button"
+                                class="btn btn-sm request-attachment-view"
+                                data-detail-review-attachment-view
+                                hidden>
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                                View
+                            </button>
+                            <a
+                                href="#"
+                                class="btn btn-sm request-attachment-download"
+                                data-detail-review-attachment-link
                                 download>
                                 <i class="bi bi-download" aria-hidden="true"></i>
                                 Download
@@ -351,6 +382,19 @@
                 This request will be marked as approved. The employee will be able to see the updated status.
             </p>
             <p class="confirm-modal-subject" data-approve-confirm-subject hidden></p>
+            <div class="request-decline-field">
+                <label for="hrRequestApproveAttachment">Supporting Document <span class="text-muted">(optional)</span></label>
+                <input
+                    type="file"
+                    id="hrRequestApproveAttachment"
+                    class="form-control"
+                    name="review_attachment"
+                    accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,image/jpeg,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    data-approve-review-attachment>
+                <p class="form-hint text-muted" style="margin-top:0.35rem;font-size:0.85rem;">
+                    JPG, PNG, PDF, DOC, or DOCX. Max 5&nbsp;MB.
+                </p>
+            </div>
             <div class="confirm-modal-actions">
                 <button type="button" class="btn confirm-btn-cancel" data-approve-confirm-close>Cancel</button>
                 <button type="button" class="btn request-confirm-approve" data-approve-confirm-submit>
@@ -402,6 +446,19 @@
                     maxlength="1000"
                     placeholder="Explain why this request is being declined…"
                     data-decline-reason></textarea>
+            </div>
+            <div class="request-decline-field">
+                <label for="hrRequestDeclineAttachment">Supporting Document <span class="text-muted">(optional)</span></label>
+                <input
+                    type="file"
+                    id="hrRequestDeclineAttachment"
+                    class="form-control"
+                    name="review_attachment"
+                    accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,image/jpeg,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    data-decline-review-attachment>
+                <p class="form-hint text-muted" style="margin-top:0.35rem;font-size:0.85rem;">
+                    JPG, PNG, PDF, DOC, or DOCX. Max 5&nbsp;MB.
+                </p>
             </div>
             <div class="confirm-modal-actions">
                 <button type="button" class="btn confirm-btn-cancel" data-decline-confirm-close>Cancel</button>

@@ -2,35 +2,63 @@
 /**
  * Public site header.
  *
- * Landing page is the announcements feed — no separate Announcements nav item.
+ * Auth chrome (Dashboard, Log Out, mobile menu) is shown only when the user is
+ * fully portal-ready — real session + first-time setup complete. Invitation,
+ * log in, and change-password pages always use guest/public branding only.
  *
- * Mobile UX:
- * - Guests on announcements: brand + Log In
- * - Guests on login: brand + Home CTA
- * - Authenticated: brand + hamburger (Dashboard, Log Out)
+ * Guest announcements: brand + Log In
+ * Login / first-time setup: brand only
+ * Portal-ready on public pages: brand + Dashboard + Log Out
  *
  * Optional: $publicActiveNav — 'announcements' | 'login' | ''
  */
 $publicActiveNav = (string) ($publicActiveNav ?? 'announcements');
 $isLoginPage = $publicActiveNav === 'login';
-$isAuth = isAuthenticated();
-$showMobileMenu = $isAuth && !$isLoginPage;
+
+// Backend session flags — never CSS-hide authenticated widgets for guests.
+$hasSession = isAuthenticated();
+$portalReady = isPortalReady();
+
+// Authenticated navigation only when the portal is fully usable.
+$showAuthNav = $portalReady && !$isLoginPage;
+// Guests on public pages: Log In. Login/setup screens: brand-only header.
+$showGuestLogin = !$hasSession && !$isLoginPage;
+$showMobileMenu = $showAuthNav;
+
+$brandTitle = defined('SYSTEM_DISPLAY_NAME')
+    ? SYSTEM_DISPLAY_NAME
+    : 'Human Resource Management System';
+$brandLocation = trim((string) (
+    function_exists('env')
+        ? env('ORGANIZATION_LOCATION', defined('ORGANIZATION_LOCATION_DEFAULT')
+            ? ORGANIZATION_LOCATION_DEFAULT
+            : 'General Emilio Aguinaldo, Cavite')
+        : (defined('ORGANIZATION_LOCATION_DEFAULT')
+            ? ORGANIZATION_LOCATION_DEFAULT
+            : 'General Emilio Aguinaldo, Cavite')
+));
+if ($brandLocation === '') {
+    $brandLocation = defined('ORGANIZATION_LOCATION_DEFAULT')
+        ? ORGANIZATION_LOCATION_DEFAULT
+        : 'General Emilio Aguinaldo, Cavite';
+}
 ?>
-<header class="public-header<?= $isLoginPage ? ' public-header--login' : '' ?><?= $showMobileMenu ? ' public-header--has-menu' : ' public-header--simple' ?>" data-public-header>
+<header class="public-header<?= $isLoginPage ? ' public-header--login' : '' ?><?= $showMobileMenu ? ' public-header--has-menu' : ' public-header--simple' ?><?= ($isLoginPage || (!$showAuthNav && !$showGuestLogin)) ? ' public-header--brand-only' : '' ?>" data-public-header>
     <div class="public-header-inner">
         <a href="<?= url('') ?>" class="public-brand"<?= $isLoginPage ? ' title="Back to home"' : '' ?>>
             <span class="public-brand-mark" aria-hidden="true">
                 <i class="bi bi-briefcase"></i>
             </span>
             <span class="public-brand-text">
-                <strong>HR Portal</strong>
-                <small>Human Resource Management</small>
+                <strong><?= e($brandTitle) ?></strong>
+                <small><?= e($brandLocation) ?></small>
             </span>
         </a>
 
+        <?php if ($showAuthNav || $showGuestLogin): ?>
         <div class="public-header-actions">
             <nav class="public-nav public-nav--desktop public-nav--actions" aria-label="Primary">
-                <?php if ($isAuth): ?>
+                <?php if ($showAuthNav): ?>
                     <?php if (authUserRole() === ROLE_HR): ?>
                         <a href="<?= url('hr/dashboard') ?>" class="btn public-btn-secondary">
                             Dashboard
@@ -43,7 +71,7 @@ $showMobileMenu = $isAuth && !$isLoginPage;
                     <a href="<?= url('logout') ?>" class="btn public-btn-primary">
                         Log Out
                     </a>
-                <?php elseif (!$isLoginPage): ?>
+                <?php elseif ($showGuestLogin): ?>
                     <a href="<?= url('login') ?>" class="btn public-btn-primary">
                         <i class="bi bi-box-arrow-in-right"></i>
                         <span>Log In</span>
@@ -51,19 +79,12 @@ $showMobileMenu = $isAuth && !$isLoginPage;
                 <?php endif; ?>
             </nav>
 
-            <?php if ($isLoginPage || !$isAuth): ?>
+            <?php if ($showGuestLogin): ?>
             <div class="public-header-mobile-cta">
-                <?php if ($isLoginPage): ?>
-                    <a href="<?= url('') ?>" class="btn public-btn-secondary public-btn-compact">
-                        <i class="bi bi-house" aria-hidden="true"></i>
-                        <span>Home</span>
-                    </a>
-                <?php else: ?>
-                    <a href="<?= url('login') ?>" class="btn public-btn-primary public-btn-compact">
-                        <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
-                        <span>Log In</span>
-                    </a>
-                <?php endif; ?>
+                <a href="<?= url('login') ?>" class="btn public-btn-primary public-btn-compact">
+                    <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
+                    <span>Log In</span>
+                </a>
             </div>
             <?php endif; ?>
 
@@ -80,6 +101,7 @@ $showMobileMenu = $isAuth && !$isLoginPage;
             </button>
             <?php endif; ?>
         </div>
+        <?php endif; ?>
     </div>
 
     <?php if ($showMobileMenu): ?>

@@ -100,6 +100,11 @@
     text-overflow: ellipsis;
 }
 
+.public-header--brand-only .public-brand-text strong,
+.public-header--login .public-brand-text strong {
+    white-space: normal;
+}
+
 .public-brand-text small {
     font-size: 12px;
     color: var(--text-muted);
@@ -2029,11 +2034,13 @@ body.announce-modal-open {
 }
 
 .announce-modal-media-frame {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
-    max-height: 360px;
+    max-height: none;
     border-radius: var(--radius-sm);
-    overflow: hidden;
+    overflow: visible;
     background: var(--background);
     border: 1px solid var(--border);
 }
@@ -2041,8 +2048,9 @@ body.announce-modal-open {
 .announce-modal-media-frame img {
     display: block;
     width: 100%;
+    max-width: 100%;
     height: auto;
-    max-height: 360px;
+    max-height: min(70vh, 720px);
     object-fit: contain;
     object-position: center;
     margin: 0 auto;
@@ -2121,11 +2129,15 @@ button.feed-read-btn {
     }
 
     .announce-modal-media-frame {
-        max-height: 260px;
+        max-height: none;
     }
 
     .announce-modal-media-frame img {
-        max-height: 260px;
+        max-height: min(60vh, 480px);
+    }
+
+    .announce-modal-gallery .feed-gallery-item img {
+        max-height: min(60vh, 480px);
     }
 }
 
@@ -2322,8 +2334,47 @@ button.feed-gallery-item:focus-visible {
     margin-bottom: 8px;
 }
 
-.announce-modal-gallery .feed-gallery-item {
-    max-height: 300px;
+/* Modal: show full uploaded images (no crop), preserve aspect ratio */
+.announce-modal-gallery .feed-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: visible;
+}
+
+.announce-modal-gallery .feed-gallery.is-one,
+.announce-modal-gallery .feed-gallery.is-two,
+.announce-modal-gallery .feed-gallery.is-three,
+.announce-modal-gallery .feed-gallery.is-many {
+    grid-template-columns: 1fr;
+}
+
+.announce-modal-gallery .feed-gallery.is-three .feed-gallery-item:first-child {
+    grid-column: auto;
+}
+
+.announce-modal-gallery .feed-gallery-item,
+.announce-modal-gallery .feed-gallery.is-one .feed-gallery-item,
+.announce-modal-gallery .feed-gallery.is-many .feed-gallery-item {
+    aspect-ratio: auto;
+    max-height: none;
+    height: auto;
+    overflow: visible;
+    background: var(--background, #f4f6f9);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius-sm, 8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.announce-modal-gallery .feed-gallery-item img {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: min(70vh, 720px);
+    object-fit: contain;
+    object-position: center;
 }
 
 /* Composer multi-image grid */

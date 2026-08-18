@@ -177,10 +177,14 @@ class HrRequestController extends BaseController
         /** @var array<string, mixed> $deleted */
         $deleted = $result['request'] ?? [];
         $attachmentPath = $result['attachment_path'] ?? null;
+        $reviewAttachmentPath = $result['review_attachment_path'] ?? null;
 
-        // Remove attachment file after DB delete succeeds.
+        // Remove attachment files after DB delete succeeds.
         if (is_string($attachmentPath) && $attachmentPath !== '') {
             $this->deleteRequestUploadFile($attachmentPath);
+        }
+        if (is_string($reviewAttachmentPath) && $reviewAttachmentPath !== '') {
+            $this->deleteRequestUploadFile($reviewAttachmentPath);
         }
 
         $employeeName = trim(
@@ -256,6 +260,7 @@ class HrRequestController extends BaseController
     /**
      * Stream a supporting attachment (download or secure inline preview).
      * Only HR administrators (route middleware) may access files.
+     * Use ?kind=review for the HR review supporting document.
      */
     public function attachment(string $id): void
     {
@@ -266,14 +271,20 @@ class HrRequestController extends BaseController
             exit;
         }
 
-        $file = $this->resolveAttachmentFile($request);
+        $kind = strtolower(trim((string) ($_GET['kind'] ?? 'employee')));
+        if ($kind !== 'review') {
+            $kind = 'employee';
+        }
+
+        $file = $this->resolveAttachmentFile($request, $kind);
         if ($file === null) {
             http_response_code(404);
             echo 'No attachment available.';
             exit;
         }
 
-        $downloadName = (string) ($request['attachment_name'] ?? $file['basename']);
+        $nameKey = $kind === 'review' ? 'review_attachment_name' : 'attachment_name';
+        $downloadName = (string) ($request[$nameKey] ?? $file['basename']);
         $mime = $file['mime'];
         $inline = isset($_GET['inline']) && (string) $_GET['inline'] === '1';
 
@@ -365,10 +376,36 @@ class HrRequestController extends BaseController
             }
         }
 
+        $reviewAttachmentPath = null;
+        $reviewAttachmentName = null;
+        $uploadError = $this->storeOptionalReviewAttachment(
+            $reviewAttachmentPath,
+            $reviewAttachmentName
+        );
+        if ($uploadError !== null) {
+            if ($wantsJson) {
+                $this->json(['ok' => false, 'message' => $uploadError, 'code' => 'upload_error'], 422);
+            }
+            flash('error', $uploadError);
+            redirect('hr/requests');
+        }
+
         $reviewedBy = (int) (authUserId() ?? 0);
-        $result = $model->reviewDetailed($id, $status, $reviewedBy, $declineReason);
+        $result = $model->reviewDetailed(
+            $id,
+            $status,
+            $reviewedBy,
+            $declineReason,
+            $reviewAttachmentPath,
+            $reviewAttachmentName
+        );
 
         if (!$result['ok']) {
+            // Roll back orphaned upload if the review did not apply.
+            if (is_string($reviewAttachmentPath) && $reviewAttachmentPath !== '') {
+                $this->deleteRequestUploadFile($reviewAttachmentPath);
+            }
+
             $message = (string) ($result['message'] ?? 'Unable to update request status.');
             $code = (string) ($result['code'] ?? 'unknown');
             $http = match ($code) {
@@ -452,7 +489,8 @@ class HrRequestController extends BaseController
         $type = (string) ($row['request_type'] ?? '');
         $status = (string) ($row['status'] ?? '');
         $isLeave = $type === REQUEST_TYPE_LEAVE;
-        $attachmentMeta = $this->buildAttachmentMeta($row);
+        $attachmentMeta = $this->buildAttachmentMeta($row, 'employee');
+        $reviewAttachmentMeta = $this->buildAttachmentMeta($row, 'review');
 
         $leaveDays = $row['leave_days'] ?? null;
         if ($leaveDays !== null && $leaveDays !== '') {
@@ -489,7 +527,56 @@ class HrRequestController extends BaseController
             'decline_reason'       => (string) ($row['decline_reason'] ?? ''),
             'reviewed_at'          => $this->formatDateTime($row['reviewed_at'] ?? null),
             'is_pending'           => $status === REQUEST_STATUS_PENDING,
+            'has_review_attachment'          => $reviewAttachmentMeta['has_attachment'],
+            'review_attachment_name'         => $reviewAttachmentMeta['attachment_name'],
+            'review_attachment_url'          => $reviewAttachmentMeta['attachment_url'],
+            'review_attachment_preview_url'  => $reviewAttachmentMeta['attachment_preview_url'],
+            'review_attachment_mime'         => $reviewAttachmentMeta['attachment_mime'],
+            'review_attachment_type_label'   => $reviewAttachmentMeta['attachment_type_label'],
+            'review_attachment_size'         => $reviewAttachmentMeta['attachment_size'],
+            'review_attachment_size_label'   => $reviewAttachmentMeta['attachment_size_label'],
+            'review_attachment_previewable'  => $reviewAttachmentMeta['attachment_previewable'],
+            'review_attachment_preview_kind' => $reviewAttachmentMeta['attachment_preview_kind'],
         ], $attachmentMeta);
+    }
+
+    /**
+     * Optional supporting document uploaded during approve/decline.
+     *
+     * @param-out ?string $path
+     * @param-out ?string $name
+     */
+    private function storeOptionalReviewAttachment(?string &$path, ?string &$name): ?string
+    {
+        $path = null;
+        $name = null;
+
+        if (
+            !isset($_FILES['review_attachment'])
+            || !is_array($_FILES['review_attachment'])
+            || (int) ($_FILES['review_attachment']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
+        ) {
+            return null;
+        }
+
+        $file = $_FILES['review_attachment'];
+        $allowed = array_merge(ALLOWED_DOCUMENT_MIMES, ALLOWED_IMAGE_MIMES);
+        $fileErrors = validateUploadedFile($file, $allowed, 5 * 1024 * 1024);
+        if ($fileErrors !== []) {
+            return $fileErrors[0] ?? 'Invalid supporting document.';
+        }
+
+        $dir = ensureUploadDirectory(UPLOAD_REQUEST_REVIEWS);
+        $safeName = generateSafeFilename((string) ($file['name'] ?? 'review-attachment'));
+        $dest = $dir . DIRECTORY_SEPARATOR . $safeName;
+        if (!move_uploaded_file((string) $file['tmp_name'], $dest)) {
+            return 'Unable to save the supporting document. Please try again.';
+        }
+
+        $path = UPLOAD_REQUEST_REVIEWS . '/' . $safeName;
+        $name = (string) ($file['name'] ?? $safeName);
+
+        return null;
     }
 
     /**
@@ -507,11 +594,11 @@ class HrRequestController extends BaseController
      *   attachment_preview_kind: ?string
      * }
      */
-    private function buildAttachmentMeta(array $row): array
+    private function buildAttachmentMeta(array $row, string $kind = 'employee'): array
     {
         $empty = [
             'has_attachment'          => false,
-            'attachment_name'         => 'Supporting document',
+            'attachment_name'         => $kind === 'review' ? 'HR supporting document' : 'Supporting document',
             'attachment_url'          => null,
             'attachment_preview_url'  => null,
             'attachment_mime'         => null,
@@ -522,23 +609,32 @@ class HrRequestController extends BaseController
             'attachment_preview_kind' => null,
         ];
 
-        if (trim((string) ($row['attachment_path'] ?? '')) === '') {
+        $pathKey = $kind === 'review' ? 'review_attachment_path' : 'attachment_path';
+        $nameKey = $kind === 'review' ? 'review_attachment_name' : 'attachment_name';
+
+        if (trim((string) ($row[$pathKey] ?? '')) === '') {
             return $empty;
         }
 
         $id = (int) ($row['id'] ?? 0);
-        $name = trim((string) ($row['attachment_name'] ?? ''));
+        $name = trim((string) ($row[$nameKey] ?? ''));
         if ($name === '') {
-            $name = 'Supporting document';
+            $name = $empty['attachment_name'];
         }
 
-        $file = $this->resolveAttachmentFile($row);
+        $file = $this->resolveAttachmentFile($row, $kind);
         $mime = $file['mime'] ?? $this->guessMimeFromName($name);
         $size = $file['size'] ?? null;
         $previewable = $this->isPreviewableMime($mime);
-        $kind = $this->previewKindForMime($mime);
+        $previewKind = $this->previewKindForMime($mime);
 
-        $downloadUrl = $id > 0 ? url('hr/requests/attachment/' . $id) : null;
+        $downloadUrl = null;
+        if ($id > 0) {
+            $downloadUrl = url('hr/requests/attachment/' . $id);
+            if ($kind === 'review') {
+                $downloadUrl .= (str_contains($downloadUrl, '?') ? '&' : '?') . 'kind=review';
+            }
+        }
         $previewUrl = ($previewable && $downloadUrl !== null)
             ? $downloadUrl . (str_contains($downloadUrl, '?') ? '&' : '?') . 'inline=1'
             : null;
@@ -553,7 +649,7 @@ class HrRequestController extends BaseController
             'attachment_size'         => $size,
             'attachment_size_label'   => $size !== null ? $this->formatFileSize($size) : null,
             'attachment_previewable'  => $previewable,
-            'attachment_preview_kind' => $kind,
+            'attachment_preview_kind' => $previewKind,
         ];
     }
 
@@ -561,9 +657,11 @@ class HrRequestController extends BaseController
      * @param array<string, mixed> $row
      * @return array{absolute: string, basename: string, mime: string, size: int}|null
      */
-    private function resolveAttachmentFile(array $row): ?array
+    private function resolveAttachmentFile(array $row, string $kind = 'employee'): ?array
     {
-        $relative = trim((string) ($row['attachment_path'] ?? ''));
+        $pathKey = $kind === 'review' ? 'review_attachment_path' : 'attachment_path';
+        $nameKey = $kind === 'review' ? 'review_attachment_name' : 'attachment_name';
+        $relative = trim((string) ($row[$pathKey] ?? ''));
         if ($relative === '') {
             return null;
         }
@@ -572,6 +670,16 @@ class HrRequestController extends BaseController
         // Block directory traversal
         if ($normalized === '' || str_contains($normalized, '..')) {
             return null;
+        }
+
+        $allowedPrefix = $kind === 'review' ? UPLOAD_REQUEST_REVIEWS . '/' : UPLOAD_REQUEST_FORMS . '/';
+        if (!str_starts_with($normalized, $allowedPrefix) && !str_starts_with($normalized, ltrim($allowedPrefix, '/'))) {
+            // Accept either "storage/..." or absolute-relative under root without forcing prefix if path is already safe.
+            // Still require the known upload folder segment.
+            $segment = $kind === 'review' ? 'request_reviews/' : 'request_forms/';
+            if (!str_contains($normalized, $segment)) {
+                return null;
+            }
         }
 
         $absolute = ROOT_PATH . '/' . $normalized;
@@ -587,7 +695,7 @@ class HrRequestController extends BaseController
             return null;
         }
 
-        $mime = mime_content_type($realFile) ?: $this->guessMimeFromName((string) ($row['attachment_name'] ?? basename($realFile)));
+        $mime = mime_content_type($realFile) ?: $this->guessMimeFromName((string) ($row[$nameKey] ?? basename($realFile)));
         $size = (int) filesize($realFile);
 
         return [

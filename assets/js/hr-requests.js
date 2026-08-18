@@ -51,6 +51,8 @@
     var openDetailId = 0;
     var realtimeRefreshing = false;
     var currentAttachment = null;
+    var currentReviewAttachment = null;
+    var currentReviewAttachment = null;
 
     try {
         var initPage = parseInt(new URL(window.location.href).searchParams.get('page') || '1', 10);
@@ -555,6 +557,59 @@
             }
         }
 
+        var reviewAttSection = detailModal.querySelector('[data-detail-review-attachment-section]');
+        var reviewAttLink = detailModal.querySelector('[data-detail-review-attachment-link]');
+        var reviewAttName = detailModal.querySelector('[data-detail-review-attachment-name]');
+        var reviewAttSub = detailModal.querySelector('[data-detail-review-attachment-sub]');
+        var reviewAttView = detailModal.querySelector('[data-detail-review-attachment-view]');
+        if (reviewAttSection) {
+            if (data.has_review_attachment && data.review_attachment_url) {
+                reviewAttSection.hidden = false;
+                currentReviewAttachment = {
+                    name: data.review_attachment_name || 'HR supporting document',
+                    url: data.review_attachment_url,
+                    preview_url: data.review_attachment_preview_url || null,
+                    mime: data.review_attachment_mime || '',
+                    type_label: data.review_attachment_type_label || '',
+                    size_label: data.review_attachment_size_label || '',
+                    previewable: !!data.review_attachment_previewable,
+                    preview_kind: data.review_attachment_preview_kind || null
+                };
+                if (reviewAttName) {
+                    reviewAttName.textContent = currentReviewAttachment.name;
+                }
+                if (reviewAttSub) {
+                    var rSub = [];
+                    if (currentReviewAttachment.type_label) {
+                        rSub.push(currentReviewAttachment.type_label);
+                    }
+                    if (currentReviewAttachment.size_label) {
+                        rSub.push(currentReviewAttachment.size_label);
+                    }
+                    if (rSub.length) {
+                        reviewAttSub.textContent = rSub.join(' · ');
+                        reviewAttSub.hidden = false;
+                    } else {
+                        reviewAttSub.textContent = '';
+                        reviewAttSub.hidden = true;
+                    }
+                }
+                if (reviewAttLink) {
+                    reviewAttLink.href = currentReviewAttachment.url;
+                    reviewAttLink.setAttribute('download', currentReviewAttachment.name);
+                }
+                if (reviewAttView) {
+                    reviewAttView.hidden = false;
+                }
+            } else {
+                reviewAttSection.hidden = true;
+                currentReviewAttachment = null;
+                if (reviewAttView) {
+                    reviewAttView.hidden = true;
+                }
+            }
+        }
+
         var actions = detailModal.querySelector('[data-detail-actions]');
         var reviewActions = detailModal.querySelector('[data-detail-review-actions]');
         if (actions) {
@@ -645,12 +700,22 @@
 
         var passwordInput = modal.querySelector('[data-delete-password]');
         var remarkInput = modal.querySelector('[data-delete-remark]');
+        var reasonInput = modal.querySelector('[data-decline-reason]');
+        var fileInputs = modal.querySelectorAll(
+            '[data-approve-review-attachment], [data-decline-review-attachment]'
+        );
         if (passwordInput) {
             passwordInput.disabled = active;
         }
         if (remarkInput) {
             remarkInput.disabled = active;
         }
+        if (reasonInput) {
+            reasonInput.disabled = active;
+        }
+        fileInputs.forEach(function (input) {
+            input.disabled = active;
+        });
     }
 
     function submitReview(action) {
@@ -673,11 +738,18 @@
             isApprove ? '[data-approve-confirm-submit]' : '[data-decline-confirm-submit]'
         );
 
-        var body = new URLSearchParams();
-        body.set('_token', csrfToken);
+        var body = new FormData();
+        body.append('_token', csrfToken);
         if (!isApprove) {
             var reasonEl = modal.querySelector('[data-decline-reason]');
-            body.set('decline_reason', reasonEl ? String(reasonEl.value || '').trim() : '');
+            body.append('decline_reason', reasonEl ? String(reasonEl.value || '').trim() : '');
+        }
+
+        var fileInput = modal.querySelector(
+            isApprove ? '[data-approve-review-attachment]' : '[data-decline-review-attachment]'
+        );
+        if (fileInput && fileInput.files && fileInput.files[0]) {
+            body.append('review_attachment', fileInput.files[0], fileInput.files[0].name);
         }
 
         var url = base.replace(/\/$/, '') + '/' + pendingActionId;
@@ -686,11 +758,10 @@
             method: 'POST',
             headers: {
                 'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json',
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+                'Accept': 'application/json'
             },
             credentials: 'same-origin',
-            body: body.toString()
+            body: body
         })
             .then(function (response) {
                 return response.text().then(function (text) {
@@ -763,6 +834,7 @@
         pendingActionId = id;
         pendingActionLabel = label || '';
         var subject = approveModal && approveModal.querySelector('[data-approve-confirm-subject]');
+        var fileInput = approveModal && approveModal.querySelector('[data-approve-review-attachment]');
         if (subject) {
             if (pendingActionLabel) {
                 subject.textContent = pendingActionLabel;
@@ -770,6 +842,9 @@
             } else {
                 subject.hidden = true;
             }
+        }
+        if (fileInput) {
+            fileInput.value = '';
         }
         openGenericModal(approveModal);
     }
@@ -779,6 +854,7 @@
         pendingActionLabel = label || '';
         var subject = declineModal && declineModal.querySelector('[data-decline-confirm-subject]');
         var reason = declineModal && declineModal.querySelector('[data-decline-reason]');
+        var fileInput = declineModal && declineModal.querySelector('[data-decline-review-attachment]');
         if (subject) {
             if (pendingActionLabel) {
                 subject.textContent = pendingActionLabel;
@@ -789,6 +865,9 @@
         }
         if (reason) {
             reason.value = '';
+        }
+        if (fileInput) {
+            fileInput.value = '';
         }
         openGenericModal(declineModal);
         window.setTimeout(function () {
@@ -1070,6 +1149,15 @@
             event.preventDefault();
             if (currentAttachment) {
                 openAttachmentPreview(currentAttachment);
+            }
+            return;
+        }
+
+        var viewReviewAttachmentBtn = event.target.closest('[data-detail-review-attachment-view]');
+        if (viewReviewAttachmentBtn && detailModal && detailModal.contains(viewReviewAttachmentBtn)) {
+            event.preventDefault();
+            if (currentReviewAttachment) {
+                openAttachmentPreview(currentReviewAttachment);
             }
             return;
         }

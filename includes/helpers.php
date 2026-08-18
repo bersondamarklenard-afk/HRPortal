@@ -46,6 +46,46 @@ function isPrimaryAdministratorEmail(?string $email): bool
 }
 
 /**
+ * Whether a user row is the Primary Administrator.
+ *
+ * @param array<string, mixed>|null $user
+ */
+function isPrimaryAdministratorUser(?array $user): bool
+{
+    if ($user === null) {
+        return false;
+    }
+
+    return isPrimaryAdministratorEmail((string) ($user['email'] ?? ''));
+}
+
+/**
+ * Whether the currently authenticated admin may change the given HR account via Admin Management.
+ * The Primary Administrator account is never modifiable by other administrators.
+ */
+function canModifyAdministratorAccount(array $targetUser, ?int $actorUserId = null): bool
+{
+    if (!isPrimaryAdministratorUser($targetUser)) {
+        return true;
+    }
+
+    // Primary account is not editable in Administrator Management by anyone else.
+    // Own limited profile edits belong on the profile / settings surface, not this module.
+    return false;
+}
+
+/**
+ * Whether an employee record may be edited or removed via HR Employee Management.
+ * The Primary Administrator remains listed but cannot be changed by other administrators.
+ *
+ * @param array<string, mixed> $employee
+ */
+function canModifyEmployeeRecord(array $employee): bool
+{
+    return !isPrimaryAdministratorEmail((string) ($employee['email'] ?? ''));
+}
+
+/**
  * Build an absolute application URL.
  */
 function url(string $path = ''): string
@@ -64,6 +104,153 @@ function url(string $path = ''): string
 function asset(string $path): string
 {
     return url('assets/' . ltrim($path, '/'));
+}
+
+/**
+ * Public base URL for remotely hosted mail assets (must be reachable by recipients).
+ * Prefer PUBLIC_ASSET_BASE_URL (production HTTPS); falls back to APP_URL.
+ */
+function mailPublicBaseUrl(): string
+{
+    $base = trim((string) env('PUBLIC_ASSET_BASE_URL', ''));
+    if ($base === '') {
+        global $appConfig;
+        $base = (string) ($appConfig['url'] ?? env('APP_URL', ''));
+    }
+
+    return rtrim($base, '/');
+}
+
+/**
+ * Whether a URL is usable as a remote image source in email clients.
+ * Localhost / private hosts fail for Gmail and other remote recipients.
+ */
+function isMailSafeRemoteUrl(string $url): bool
+{
+    $url = trim($url);
+    if ($url === '' || preg_match('#^https?://#i', $url) !== 1) {
+        return false;
+    }
+
+    $host = strtolower((string) (parse_url($url, PHP_URL_HOST) ?? ''));
+    if ($host === '') {
+        return false;
+    }
+
+    if (
+        $host === 'localhost'
+        || $host === '127.0.0.1'
+        || $host === '::1'
+        || str_ends_with($host, '.local')
+        || str_ends_with($host, '.localhost')
+        || preg_match('#^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)#', $host) === 1
+    ) {
+        return false;
+    }
+
+    // Require HTTPS for remote logos in production-safe emails (Gmail-friendly).
+    if (stripos($url, 'https://') !== 0 && (string) env('APP_ENV', 'production') === 'production') {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Relative mail logo path under the project root (PNG preferred for Gmail).
+ */
+function mailLogoRelativePath(): string
+{
+    $relative = trim((string) env('MAIL_LOGO_PATH', 'assets/img/apple-touch-icon.png'));
+    $relative = ltrim(str_replace('\\', '/', $relative), '/');
+
+    if ($relative === '' || preg_match('#^[a-zA-Z]:[/\\\\]#', $relative) === 1) {
+        $relative = 'assets/img/apple-touch-icon.png';
+    }
+
+    if (str_ends_with(strtolower($relative), '.svg')) {
+        $relative = 'assets/img/apple-touch-icon.png';
+    }
+
+    return $relative;
+}
+
+/**
+ * Absolute filesystem path to the logo file used for CID embedding, if present.
+ */
+function mailLogoFilePath(): ?string
+{
+    $candidates = [
+        mailLogoRelativePath(),
+        'assets/img/apple-touch-icon.png',
+        'assets/img/favicon-48.png',
+        'assets/img/favicon-32.png',
+    ];
+
+    $root = defined('ROOT_PATH') ? ROOT_PATH : dirname(__DIR__);
+
+    foreach ($candidates as $rel) {
+        $rel = ltrim(str_replace('\\', '/', (string) $rel), '/');
+        $full = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+        if (is_file($full) && is_readable($full)) {
+            return $full;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Remote absolute URL for the logo when a public host is configured.
+ * Prefer MAIL_LOGO_URL; else PUBLIC_ASSET_BASE_URL or APP_URL + path.
+ * Returns empty string when only localhost / private URLs would be produced.
+ */
+function mailLogoUrl(): string
+{
+    $explicit = trim((string) env('MAIL_LOGO_URL', ''));
+    if ($explicit !== '' && isMailSafeRemoteUrl($explicit)) {
+        return $explicit;
+    }
+
+    $base = mailPublicBaseUrl();
+    if ($base === '') {
+        return '';
+    }
+
+    $url = $base . '/' . mailLogoRelativePath();
+
+    return isMailSafeRemoteUrl($url) ? $url : '';
+}
+
+/**
+ * Accessible alt text for mail logo images.
+ */
+function mailLogoAlt(): string
+{
+    $org = trim((string) env('ORGANIZATION_NAME', ''));
+    if ($org !== '') {
+        return $org . ' logo';
+    }
+
+    $name = trim((string) env('APP_NAME', 'HR Portal'));
+
+    return ($name !== '' ? $name : 'HR Portal') . ' logo';
+}
+
+/**
+ * Preferred logo src for HTML templates before MailService rewrites to CID.
+ * Uses public HTTPS URL when available; otherwise a stable placeholder CID that
+ * MailService embeds from local disk (works without a public host).
+ */
+function mailLogoSrc(): string
+{
+    $remote = mailLogoUrl();
+    if ($remote !== '') {
+        return $remote;
+    }
+
+    // Local / non-public install: MailService will attach the file and map this CID.
+    return 'cid:hr-portal-logo';
 }
 
 /**
@@ -126,6 +313,29 @@ function hasRole(string $role): bool
 function isAuthenticated(): bool
 {
     return isset($_SESSION[SESSION_USER_ID]);
+}
+
+/**
+ * Whether the session may use the full portal (dashboards, profile, notifications).
+ *
+ * True only after a real login and when invitation / first-time gates are clear.
+ * Intermediate steps (force password change, forced onboarding) are not portal-ready.
+ */
+function isPortalReady(): bool
+{
+    if (!isAuthenticated()) {
+        return false;
+    }
+
+    if (function_exists('mustChangePassword') && mustChangePassword()) {
+        return false;
+    }
+
+    if (function_exists('mustCompleteProfile') && mustCompleteProfile()) {
+        return false;
+    }
+
+    return true;
 }
 
 /**

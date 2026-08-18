@@ -1,0 +1,4 @@
+# Deny all direct web access to uploaded files.
+# Files will be served through authenticated PHP scripts in later modules.
+
+Require all denied

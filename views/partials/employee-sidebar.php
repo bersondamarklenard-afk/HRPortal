@@ -40,6 +40,9 @@ $portalEmployee = $portalEmployee ?? [];
 $position = trim((string) ($portalEmployee['position'] ?? 'Staff'));
 $department = trim((string) ($portalEmployee['department'] ?? ''));
 
+// First-time onboarding / incomplete setup: branding only — no portal navigation.
+$portalReady = isPortalReady() && empty($hidePortalNav);
+
 $navItems = [
     [
         'label'   => 'Dashboard',
@@ -60,10 +63,24 @@ $navItems = [
         'icon'    => 'bi-file-earmark-text',
     ],
 ];
+
+$brandTitle = defined('SYSTEM_DISPLAY_NAME')
+    ? SYSTEM_DISPLAY_NAME
+    : 'Human Resource Management System';
+$brandLocation = trim((string) (
+    function_exists('env')
+        ? env('ORGANIZATION_LOCATION', defined('ORGANIZATION_LOCATION_DEFAULT')
+            ? ORGANIZATION_LOCATION_DEFAULT
+            : 'General Emilio Aguinaldo, Cavite')
+        : (defined('ORGANIZATION_LOCATION_DEFAULT')
+            ? ORGANIZATION_LOCATION_DEFAULT
+            : 'General Emilio Aguinaldo, Cavite')
+));
 ?>
 
-<aside id="sidebar" aria-label="Employee navigation">
+<aside id="sidebar" class="<?= $portalReady ? '' : 'sidebar--setup' ?>" aria-label="<?= $portalReady ? 'Employee navigation' : 'Site branding' ?>">
     <div class="sidebar-header">
+        <?php if ($portalReady): ?>
         <a href="<?= url('employee/dashboard') ?>" class="sidebar-brand">
             <span class="sidebar-brand-mark" aria-hidden="true">
                 <i class="bi bi-person-badge"></i>
@@ -73,8 +90,20 @@ $navItems = [
                 <small>Employee</small>
             </span>
         </a>
+        <?php else: ?>
+        <div class="sidebar-brand">
+            <span class="sidebar-brand-mark" aria-hidden="true">
+                <i class="bi bi-briefcase"></i>
+            </span>
+            <span class="sidebar-brand-text">
+                <strong><?= e($brandTitle) ?></strong>
+                <small><?= e($brandLocation !== '' ? $brandLocation : 'Cavite') ?></small>
+            </span>
+        </div>
+        <?php endif; ?>
     </div>
 
+    <?php if ($portalReady): ?>
     <div class="sidebar-profile-card">
         <a
             href="<?= url('employee/profile') ?>"
@@ -132,4 +161,5 @@ $navItems = [
             <span class="sidebar-link-text">Logout</span>
         </a>
     </div>
+    <?php endif; ?>
 </aside>

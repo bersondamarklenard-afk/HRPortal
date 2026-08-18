@@ -119,6 +119,8 @@ class MailService
 
     /**
      * Send an HTML email (plain-text alternative is auto-generated if omitted).
+     * Logo images are attached inline (CID) when a local file is available so
+     * Gmail and other clients can display them without loading localhost URLs.
      */
     public function send(string $to, string $subject, string $htmlBody, ?string $textBody = null): bool
     {
@@ -131,6 +133,11 @@ class MailService
             $this->logFailure($to, $subject, $this->lastError);
             return false;
         }
+
+        $prepared = $this->prepareHtmlWithLogo($htmlBody);
+        $htmlBody = $prepared['html'];
+        /** @var list<array{cid: string, path: string, mime: string, name: string}> $inlineParts */
+        $inlineParts = $prepared['inline'];
 
         $issue = $this->configurationIssue();
         if ($issue !== null) {
@@ -152,9 +159,9 @@ class MailService
 
         $ok = false;
         if ($mailer === 'mail') {
-            $ok = $this->sendViaPhpMail($to, $from, $fromName, $subject, $htmlBody, $textBody);
+            $ok = $this->sendViaPhpMail($to, $from, $fromName, $subject, $htmlBody, $textBody, $inlineParts);
         } else {
-            $ok = $this->sendViaSmtp($to, $from, $fromName, $subject, $htmlBody, $textBody);
+            $ok = $this->sendViaSmtp($to, $from, $fromName, $subject, $htmlBody, $textBody, $inlineParts);
         }
 
         if (!$ok) {
@@ -164,6 +171,179 @@ class MailService
         }
 
         return $ok;
+    }
+
+    /**
+     * Rewrite logo <img> sources for delivery and collect inline CID parts.
+     * Prefer embedding a local PNG so Gmail need not fetch remote/localhost URLs.
+     *
+     * @return array{html: string, inline: list<array{cid: string, path: string, mime: string, name: string}>}
+     */
+    private function prepareHtmlWithLogo(string $html): array
+    {
+        $inline = [];
+        $cid = 'hr-portal-logo';
+        $file = function_exists('mailLogoFilePath') ? mailLogoFilePath() : null;
+
+        if ($file !== null) {
+            $mime = $this->mimeForImagePath($file);
+            $inline[] = [
+                'cid'  => $cid,
+                'path' => $file,
+                'mime' => $mime,
+                'name' => basename($file),
+            ];
+
+            $html = $this->rewriteLogoSrcAttributes($html, 'cid:' . $cid);
+
+            return ['html' => $html, 'inline' => $inline];
+        }
+
+        // No local file: only keep a public remote URL (never localhost).
+        $remote = function_exists('mailLogoUrl') ? mailLogoUrl() : '';
+        if ($remote !== '') {
+            $html = $this->rewriteLogoSrcAttributes($html, $remote);
+        } else {
+            // Drop broken localhost image tags to avoid bare alt-text boxes.
+            $html = preg_replace(
+                '#<img\b[^>]*\bsrc=(["\'])(?:cid:hr-portal-logo|https?://[^"\']*(?:localhost|127\.0\.0\.1)[^"\']*|[^"\']*assets/img/(?:apple-touch|favicon)[^"\']*)\1[^>]*>#i',
+                '',
+                $html
+            ) ?? $html;
+        }
+
+        return ['html' => $html, 'inline' => $inline];
+    }
+
+    private function rewriteLogoSrcAttributes(string $html, string $src): string
+    {
+        $escaped = htmlspecialchars($src, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        // Match logo/favicon/CID/localhost img tags used by invitation / notification templates.
+        $pattern = '#(<img\b[^>]*\bsrc=)(["\'])(?:[^"\']*)\2#i';
+
+        $rewritten = preg_replace_callback(
+            $pattern,
+            static function (array $m) use ($escaped, $src): string {
+                $full = $m[0];
+                // Only rewrite images that look like headers/logos, or already use our CID/local base.
+                if (
+                    stripos($full, 'apple-touch') !== false
+                    || stripos($full, 'favicon') !== false
+                    || stripos($full, 'hr-portal-logo') !== false
+                    || stripos($full, 'logo') !== false
+                    || stripos($full, 'localhost') !== false
+                    || stripos($full, 'assets/img/') !== false
+                    || stripos($full, 'MAIL_LOGO') !== false
+                ) {
+                    return $m[1] . '"' . $escaped . '"';
+                }
+
+                return $full;
+            },
+            $html
+        );
+
+        if (is_string($rewritten) && $rewritten !== $html) {
+            return $rewritten;
+        }
+
+        // Templates often call mailLogoSrc() / mailLogoUrl() which may already be cid: or https.
+        $candidates = [];
+        if (function_exists('mailLogoSrc')) {
+            $candidates[] = mailLogoSrc();
+        }
+        if (function_exists('mailLogoUrl')) {
+            $candidates[] = mailLogoUrl();
+        }
+        $candidates[] = 'cid:hr-portal-logo';
+        $candidates[] = 'cid:hr-portal-logo@local';
+
+        foreach (array_unique(array_filter($candidates)) as $old) {
+            if ($old === $src) {
+                continue;
+            }
+            $html = str_replace(
+                [
+                    'src="' . htmlspecialchars($old, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"',
+                    "src='" . htmlspecialchars($old, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "'",
+                    'src="' . $old . '"',
+                    "src='" . $old . "'",
+                ],
+                'src="' . $escaped . '"',
+                $html
+            );
+        }
+
+        return $html;
+    }
+
+    private function mimeForImagePath(string $path): string
+    {
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        return match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            'webp' => 'image/webp',
+            'svg' => 'image/svg+xml',
+            default => 'image/png',
+        };
+    }
+
+    /**
+     * Build multipart MIME: alternative text/html, optional related inline images.
+     *
+     * @param list<array{cid: string, path: string, mime: string, name: string}> $inlineParts
+     * @return array{content_type: string, body: string}
+     */
+    private function buildMimePayload(string $text, string $html, array $inlineParts): array
+    {
+        $altBoundary = 'alt_' . bin2hex(random_bytes(10));
+        $altBody = '--' . $altBoundary . "\r\n"
+            . "Content-Type: text/plain; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode($text))
+            . '--' . $altBoundary . "\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode($html))
+            . '--' . $altBoundary . "--\r\n";
+
+        if ($inlineParts === []) {
+            return [
+                'content_type' => 'multipart/alternative; boundary="' . $altBoundary . '"',
+                'body'         => $altBody,
+            ];
+        }
+
+        $relBoundary = 'rel_' . bin2hex(random_bytes(10));
+        $body = '--' . $relBoundary . "\r\n"
+            . 'Content-Type: multipart/alternative; boundary="' . $altBoundary . "\"\r\n\r\n"
+            . $altBody;
+
+        foreach ($inlineParts as $part) {
+            $bytes = @file_get_contents($part['path']);
+            if ($bytes === false || $bytes === '') {
+                continue;
+            }
+            $name = preg_replace('/[^a-zA-Z0-9._-]/', '_', $part['name']) ?: 'logo.png';
+            // Content-ID without angle brackets in HTML is cid:token; headers use <token>.
+            $cidHeader = trim($part['cid'], '<>');
+
+            $body .= '--' . $relBoundary . "\r\n"
+                . 'Content-Type: ' . $part['mime'] . '; name="' . $name . "\"\r\n"
+                . "Content-Transfer-Encoding: base64\r\n"
+                . 'Content-ID: <' . $cidHeader . ">\r\n"
+                . 'Content-Disposition: inline; filename="' . $name . "\"\r\n\r\n"
+                . chunk_split(base64_encode($bytes));
+        }
+
+        $body .= '--' . $relBoundary . "--\r\n";
+
+        return [
+            'content_type' => 'multipart/related; type="multipart/alternative"; boundary="' . $relBoundary . '"',
+            'body'         => $body,
+        ];
     }
 
     private function isValidEmailAddress(string $email): bool
@@ -234,36 +414,30 @@ class MailService
         return true;
     }
 
+    /**
+     * @param list<array{cid: string, path: string, mime: string, name: string}> $inlineParts
+     */
     private function sendViaPhpMail(
         string $to,
         string $from,
         string $fromName,
         string $subject,
         string $html,
-        string $text
+        string $text,
+        array $inlineParts = []
     ): bool {
-        $boundary = 'b_' . bin2hex(random_bytes(12));
+        $mime = $this->buildMimePayload($text, $html, $inlineParts);
         $headers = [
             'MIME-Version: 1.0',
             'From: ' . $this->formatAddress($from, $fromName),
             'Reply-To: ' . $from,
-            'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
+            'Content-Type: ' . $mime['content_type'],
             'X-Mailer: HR-Portal',
         ];
 
-        $body = "--{$boundary}\r\n"
-            . "Content-Type: text/plain; charset=UTF-8\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . chunk_split(base64_encode($text))
-            . "--{$boundary}\r\n"
-            . "Content-Type: text/html; charset=UTF-8\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . chunk_split(base64_encode($html))
-            . "--{$boundary}--\r\n";
-
         $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 
-        if (!@mail($to, $encodedSubject, $body, implode("\r\n", $headers))) {
+        if (!@mail($to, $encodedSubject, $mime['body'], implode("\r\n", $headers))) {
             $this->lastError = 'PHP mail() failed to send the message. Configure SMTP instead for reliable Gmail delivery.';
             return false;
         }
@@ -271,13 +445,17 @@ class MailService
         return true;
     }
 
+    /**
+     * @param list<array{cid: string, path: string, mime: string, name: string}> $inlineParts
+     */
     private function sendViaSmtp(
         string $to,
         string $from,
         string $fromName,
         string $subject,
         string $html,
-        string $text
+        string $text,
+        array $inlineParts = []
     ): bool {
         $host = trim((string) $this->config['host']);
         $port = (int) ($this->config['port'] ?? 587);
@@ -358,7 +536,7 @@ class MailService
             $this->command($socket, 'RCPT TO:<' . $to . '>', [250, 251], $debug);
             $this->command($socket, 'DATA', [354], $debug);
 
-            $boundary = 'b_' . bin2hex(random_bytes(12));
+            $mime = $this->buildMimePayload($text, $html, $inlineParts);
             $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
             $messageId = sprintf(
                 '<%s@%s>',
@@ -372,17 +550,9 @@ class MailService
                 . 'Message-ID: ' . $messageId . "\r\n"
                 . 'Subject: ' . $encodedSubject . "\r\n"
                 . "MIME-Version: 1.0\r\n"
-                . 'Content-Type: multipart/alternative; boundary="' . $boundary . "\"\r\n"
+                . 'Content-Type: ' . $mime['content_type'] . "\r\n"
                 . "\r\n"
-                . '--' . $boundary . "\r\n"
-                . "Content-Type: text/plain; charset=UTF-8\r\n"
-                . "Content-Transfer-Encoding: base64\r\n\r\n"
-                . chunk_split(base64_encode($text))
-                . '--' . $boundary . "\r\n"
-                . "Content-Type: text/html; charset=UTF-8\r\n"
-                . "Content-Transfer-Encoding: base64\r\n\r\n"
-                . chunk_split(base64_encode($html))
-                . '--' . $boundary . "--\r\n"
+                . $mime['body']
                 . ".\r\n";
 
             fwrite($socket, $message);

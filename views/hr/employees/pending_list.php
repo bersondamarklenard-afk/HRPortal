@@ -72,6 +72,7 @@ $csrfToken = csrfToken();
                         $inviteStatus = Employee::invitationDisplayStatus($row);
                         $inviteLabel = Employee::invitationStatusLabel($row);
                         $canResend = $inviteStatus !== INVITATION_STATUS_ACTIVATED;
+                        $isPrimary = isPrimaryAdministratorEmail($email);
                         $deleteUrl = url('hr/employees/delete/' . (int) $row['id']);
                         $resendUrl = url('hr/employees/resend-invitation/' . (int) $row['id']);
                         $inviteClass = match ($inviteStatus) {
@@ -107,34 +108,37 @@ $csrfToken = csrfToken();
                         </td>
                         <td class="employee-col-actions" data-label="Actions">
                             <div class="employee-actions" role="group" aria-label="Pending registration actions">
-                                <?php if ($canResend): ?>
-                                    <form
-                                        method="POST"
-                                        action="<?= e($resendUrl) ?>"
-                                        class="emp-inline-form"
-                                        data-resend-invite>
-                                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                                        <button
-                                            type="submit"
-                                            class="emp-action-btn emp-action-btn--view"
-                                            title="Resend invitation"
-                                            aria-label="Resend invitation to <?= e($email) ?>">
-                                            <i class="bi bi-envelope-arrow-up" aria-hidden="true"></i>
-                                            <span class="emp-action-label">Resend</span>
-                                        </button>
-                                    </form>
+                                <?php if (!$isPrimary): ?>
+                                    <?php if ($canResend): ?>
+                                        <form
+                                            method="POST"
+                                            action="<?= e($resendUrl) ?>"
+                                            class="emp-inline-form"
+                                            data-resend-invite>
+                                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                            <button
+                                                type="submit"
+                                                class="emp-action-btn emp-action-btn--view"
+                                                title="Resend invitation"
+                                                aria-label="Resend invitation to <?= e($email) ?>">
+                                                <i class="bi bi-envelope-arrow-up" aria-hidden="true"></i>
+                                                <span class="emp-action-label">Resend</span>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <button
+                                        type="button"
+                                        class="emp-action-btn emp-action-btn--delete"
+                                        title="Remove registration"
+                                        aria-label="Remove <?= e($email) ?>"
+                                        data-delete-employee
+                                        data-delete-url="<?= e($deleteUrl) ?>"
+                                        data-delete-name="<?= e($email) ?>"
+                                        data-delete-email="<?= e($email) ?>">
+                                        <i class="bi bi-trash" aria-hidden="true"></i>
+                                        <span class="emp-action-label">Remove</span>
+                                    </button>
                                 <?php endif; ?>
-                                <button
-                                    type="button"
-                                    class="emp-action-btn emp-action-btn--delete"
-                                    title="Remove registration"
-                                    aria-label="Remove <?= e($email) ?>"
-                                    data-delete-employee
-                                    data-delete-url="<?= e($deleteUrl) ?>"
-                                    data-delete-name="<?= e($email) ?>">
-                                    <i class="bi bi-trash" aria-hidden="true"></i>
-                                    <span class="emp-action-label">Remove</span>
-                                </button>
                             </div>
                         </td>
                     </tr>

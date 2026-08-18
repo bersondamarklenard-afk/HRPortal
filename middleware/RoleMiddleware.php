@@ -32,16 +32,26 @@ class RoleMiddleware
         // Authenticated but unauthorized for this area
         if (authUserRole() === ROLE_HR) {
             if (canSwitchWorkspace() && authWorkspace() === WORKSPACE_EMPLOYEE) {
+                // Dual-role in Employee workspace requested an HR route.
+                // During first-time setup, never surface admin-access messaging.
+                if (mustChangePassword() || mustCompleteProfile()) {
+                    redirect(self::employeeHomePath());
+                }
                 flash('error', 'Switch to Administrator to open administration pages.');
-                redirect('employee/dashboard');
+                redirect(self::employeeHomePath());
             }
-            flash('error', 'You do not have access to the Employee Portal.');
-            redirect('hr/dashboard');
+            // Pure admin (or admin workspace) opened an employee-only route by mistake.
+            // Quiet during first-time setup; only warn for normal admin use.
+            if (!mustChangePassword() && !mustCompleteProfile()) {
+                flash('error', 'You do not have access to the Employee Portal.');
+            }
+            redirect(mustChangePassword() ? 'account/change-password' : 'hr/dashboard');
         }
 
         if (authUserRole() === ROLE_EMPLOYEE) {
-            flash('error', 'You do not have access to administrator pages.');
-            redirect('employee/dashboard');
+            // Employees only use the Employee Portal. Never flash "no Administrator access"
+            // — that confuses first-time login (password setup → dashboard).
+            redirect(self::employeeHomePath());
         }
 
         clearAuthSession();
@@ -58,6 +68,23 @@ class RoleMiddleware
     public static function requireEmployee(): void
     {
         self::handle([ROLE_EMPLOYEE]);
+    }
+
+    /**
+     * Where pure employees (and dual-role in employee workspace) should land.
+     * Honors first-time setup / onboarding gates from AuthMiddleware state.
+     */
+    private static function employeeHomePath(): string
+    {
+        if (mustChangePassword()) {
+            return 'account/change-password';
+        }
+
+        if (mustCompleteProfile()) {
+            return 'employee/onboarding';
+        }
+
+        return 'employee/dashboard';
     }
 
     private static function canAccessHrRoutes(): bool

@@ -436,6 +436,72 @@
     padding-bottom: 0.5rem;
 }
 
+.emp-contact-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.emp-contact-view[hidden],
+.employee-profile-form[hidden],
+[data-contact-form][hidden],
+[data-contact-view][hidden] {
+    display: none !important;
+}
+
+.emp-contact-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.emp-contact-item-icon {
+    flex: 0 0 auto;
+    width: 2.15rem;
+    height: 2.15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--primary, #1a56db) 10%, transparent);
+    color: var(--primary, #1a56db);
+    font-size: 1rem;
+}
+
+.emp-contact-item-body {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.emp-contact-item-body .emp-profile-value {
+    white-space: pre-wrap;
+}
+
+.emp-contact-view-actions {
+    margin-top: 0.25rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border, #e5e7eb);
+}
+
+.emp-contact-edit-btn {
+    position: relative;
+    z-index: 2;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.emp-contact-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.emp-profile-header-action {
+    margin-left: auto;
+}
+
 .emp-profile-pass-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -537,6 +603,33 @@
 
 .admin-form-grid[data-emp-request-form] {
     grid-template-columns: 1fr 1fr;
+}
+
+/* Employee request submit — official portal primary blue */
+.emp-requests-page .admin-form-submit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 10px 18px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-weight: 500;
+    color: #fff;
+    background: var(--primary);
+    border: 1px solid var(--primary);
+}
+
+.emp-requests-page .admin-form-submit-btn:hover:not(:disabled) {
+    background: #002a4f;
+    border-color: #002a4f;
+    color: #fff;
+}
+
+.emp-requests-page .admin-form-submit-btn:disabled {
+    opacity: 0.88;
+    cursor: wait;
 }
 
 @media (max-width: 575.98px) {

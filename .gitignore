@@ -1,26 +1,69 @@
-# Environment
+# Environment and local secrets
 .env
+.env.local
+.env.production
+.env.*.local
+!.env.example
 config/database.local.php
+config/*.local.php
 
-# Uploads (user-generated content)
-uploads/*
-!uploads/.gitkeep
-!uploads/*/
-!uploads/*/.gitkeep
+# Credential and key files
+credentials.json
+client_secret*.json
+google-credentials*.json
+service-account*.json
+*credentials*.json
+secrets.php
+auth.json
+*.pem
+*.key
+*.p12
+*.pfx
 
-# OS / IDE
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
-*.swp
-*.swo
+# User-generated uploads (keep folder structure only)
+uploads/**
+!uploads/**/
+!uploads/**/.gitkeep
+!uploads/**/.htaccess
 
-# Logs
-logs/
-storage/logs/
+# Logs, cache, and temporary files
+/logs/
+storage/logs/*
+!storage/logs/.gitkeep
 *.log
+*.tmp
+*.cache
+*.bak
+error_log
+php_errors.log
+.phpunit.result.cache
+.php_cs.cache
+
+# Local database dumps and backups (keep schema.sql and migration SQL)
+*.sql.gz
+*.sql.bak
+*.dump
+backups/
+database/*.local.sql
 
 # Dependencies (if added later)
 /vendor/
-/node_modules/
+node_modules/
+composer.phar
+*.phar
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# IDE / editor
+.idea/
+.vscode/
+.cursor/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace

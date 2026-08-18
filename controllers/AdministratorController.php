@@ -114,8 +114,8 @@ class AdministratorController extends BaseController
         }
 
         $userModel = new User();
-        // Provision with default password when none is supplied (force change on next password login).
-        $passwordToApply = $password !== '' ? $password : DEFAULT_ACCOUNT_PASSWORD;
+        // Only set a new password when the form supplied one — keep existing credentials otherwise.
+        $passwordToApply = $password !== '' ? $password : null;
 
         try {
             $ok = $userModel->promoteToAdministrator(
@@ -128,6 +128,13 @@ class AdministratorController extends BaseController
             if (!$ok) {
                 $this->respond('Unable to create administrator. Please try again.', false, 500);
                 return;
+            }
+
+            // Notify only after the role was saved.
+            try {
+                (new NotificationService())->administratorAccessGranted($employee, $userId);
+            } catch (Throwable) {
+                // Email / in-app failures must not undo a successful promotion.
             }
 
             $this->respond('Administrator account created and linked to the employee record.', true);
@@ -151,7 +158,12 @@ class AdministratorController extends BaseController
             return;
         }
 
-        $isPrimary = isPrimaryAdministratorEmail((string) ($existing['email'] ?? ''));
+        // Primary Administrator: never modify via Admin Management (UI or direct request).
+        if (!canModifyAdministratorAccount($existing, (int) (authUserId() ?? 0))) {
+            $this->respond('The Primary Administrator account cannot be modified.', false, 403);
+            return;
+        }
+
         $name = trim((string) ($_POST['name'] ?? ''));
         $email = strtolower(trim((string) ($_POST['email'] ?? '')));
         $password = (string) ($_POST['password'] ?? '');
@@ -161,16 +173,6 @@ class AdministratorController extends BaseController
         // Cannot deactivate yourself
         if ($adminId === $currentId && !$isActive) {
             $this->respond('You cannot deactivate your own account.', false, 422);
-            return;
-        }
-
-        if ($isPrimary && !$isActive) {
-            $this->respond('The Primary Administrator account cannot be deactivated.', false, 422);
-            return;
-        }
-
-        if ($isPrimary && $email !== strtolower(trim((string) ($existing['email'] ?? '')))) {
-            $this->respond('The Primary Administrator email cannot be changed.', false, 422);
             return;
         }
 
@@ -190,6 +192,15 @@ class AdministratorController extends BaseController
 
         if ($errors !== []) {
             $this->respond($errors[0], false, 422);
+            return;
+        }
+
+        // Refuse attempts to change another account's email into the protected Primary address.
+        if (
+            isPrimaryAdministratorEmail($email)
+            && !isPrimaryAdministratorEmail((string) ($existing['email'] ?? ''))
+        ) {
+            $this->respond('The Primary Administrator email cannot be assigned to another account.', false, 422);
             return;
         }
 
@@ -232,6 +243,12 @@ class AdministratorController extends BaseController
 
         if (isPrimaryAdministratorEmail((string) ($existing['email'] ?? ''))) {
             $this->respond('The Primary Administrator account cannot be deleted.', false, 403);
+            return;
+        }
+
+        // Prefer the shared gate so deletion never targets a protected primary identity.
+        if (!canModifyAdministratorAccount($existing, $currentId)) {
+            $this->respond('The Primary Administrator account cannot be modified.', false, 403);
             return;
         }
 

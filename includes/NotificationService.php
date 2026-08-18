@@ -24,6 +24,88 @@ class NotificationService
     }
 
     /**
+     * HR granted Administrator access to an HRMO employee (same login remains).
+     * In-app + email to that employee only — only after DB promote succeeds.
+     *
+     * @param array<string, mixed> $employee Join row with email when available
+     */
+    public function administratorAccessGranted(array $employee, int $userId): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+
+        $name = $this->employeeDisplayName($employee);
+        $email = strtolower(trim((string) ($employee['email'] ?? '')));
+        if ($email === '') {
+            try {
+                $user = $this->users->findById($userId);
+                $email = strtolower(trim((string) ($user['email'] ?? '')));
+                if ($name === '' || strcasecmp($name, 'Employee') === 0) {
+                    $name = $user !== null ? User::displayName($user) : $name;
+                }
+            } catch (Throwable) {
+                // keep existing name/email
+            }
+        }
+
+        $title = 'Administrator Access Granted';
+        $message = 'You have been granted Administrator access to the HR Management System. '
+            . 'You can now switch between Employee and Administrator modes using the Workspace Switch in the sidebar.';
+
+        // Visible in both workspaces (lists are role-scoped).
+        try {
+            if (!$this->notifications->existsRecent(
+                $userId,
+                NOTIFICATION_ADMIN_ACCESS_GRANTED,
+                'user',
+                $userId,
+                7 * 86400
+            )) {
+                $this->notifications->createMany(
+                    [
+                        ['user_id' => $userId, 'role' => ROLE_HR],
+                        ['user_id' => $userId, 'role' => ROLE_EMPLOYEE],
+                    ],
+                    [
+                        'type'         => NOTIFICATION_ADMIN_ACCESS_GRANTED,
+                        'title'        => $title,
+                        'message'      => $message,
+                        'action_url'   => 'hr/dashboard',
+                        'related_type' => 'user',
+                        'related_id'   => $userId,
+                    ]
+                );
+            }
+        } catch (Throwable) {
+            // Table missing — email may still be sent below.
+        }
+
+        $org = defined('ORGANIZATION_LOCATION_DEFAULT')
+            ? ORGANIZATION_LOCATION_DEFAULT
+            : 'General Emilio Aguinaldo, Cavite';
+
+        $this->safeEmail(
+            $email,
+            $name !== '' ? $name : 'there',
+            'You Have Been Granted Administrator Access',
+            'You Have Been Granted Administrator Access',
+            [
+                'You have been granted Administrator access to the Human Resource Management System '
+                . 'by an authorized HR Administrator.',
+                'You can now access both the Employee Portal and the Administrator Portal '
+                . 'using your existing account. You do not need to create another account or use a different email address.',
+                'Switch between Employee Mode and Administrator Mode anytime using the Workspace Switch '
+                . 'in the sidebar — no need to log out.',
+                'Human Resource Management Office',
+                $org,
+            ],
+            'Access HR Portal',
+            'hr/dashboard'
+        );
+    }
+
+    /**
      * Employee finished onboarding (profile complete and/or activation).
      * In-app + email to **all** active HR administrators (not only the first / current user).
      */
@@ -74,10 +156,9 @@ class NotificationService
      */
     public function newEmployeeRequest(array $employee, array $request): void
     {
-        $name = $this->employeeDisplayName($employee);
-        $type = (string) ($request['request_type'] ?? '');
-        $typeLabel = EmployeeRequest::typeLabel($type);
+        $typeLabel = $this->requestTypeLabel($request);
         $requestId = (int) ($request['id'] ?? 0);
+        $name = $this->employeeDisplayName($employee);
 
         $title = 'New employee request';
         $message = $name . ' submitted a ' . $typeLabel . '.';
@@ -95,6 +176,18 @@ class NotificationService
             300
         );
 
+        $emailSubject = 'New Employee Request – ' . $typeLabel;
+        $detailLines = $this->buildRequestDetailLines($request, $employee);
+        $paragraphs = array_merge(
+            [
+                $name . ' has submitted a new ' . $typeLabel . ' request that requires HR review.',
+            ],
+            $detailLines,
+            [
+                'Please log in to the HR Management System to review and process this request.',
+            ]
+        );
+
         foreach ($recipients as $row) {
             if ((string) ($row['role'] ?? '') !== ROLE_HR) {
                 continue;
@@ -102,13 +195,10 @@ class NotificationService
             $this->safeEmail(
                 (string) ($row['email'] ?? ''),
                 $this->userGreetingName($row),
-                'New Employee Request Submitted',
-                'New Employee Request Submitted',
-                [
-                    $name . ' has submitted a ' . $typeLabel . ' request. '
-                    . 'Please review it in the Request Management module.',
-                ],
-                'Review Request',
+                $emailSubject,
+                $emailSubject,
+                $paragraphs,
+                'View Request',
                 $actionUrl
             );
         }
@@ -379,21 +469,18 @@ class NotificationService
             return;
         }
 
-        $typeLabel = EmployeeRequest::typeLabel((string) ($request['request_type'] ?? ''));
+        $typeLabel = $this->requestTypeLabel($request);
         $requestId = (int) ($request['id'] ?? 0);
         $remarks = trim((string) ($request['decline_reason'] ?? ''));
+        $employeeProfile = $this->resolveRequestEmployeeProfile($request);
 
         if ($approved) {
             $title = 'Request approved';
             $message = 'Your ' . $typeLabel . ' has been approved.';
             $type = NOTIFICATION_REQUEST_APPROVED;
-            $emailSubject = 'Your Request Has Been Approved';
-            $emailHeadline = 'Your Request Has Been Approved';
-            $paragraphs = [
-                'Your ' . $typeLabel . ' request has been approved by the HR Administrator. '
-                . 'Please log in to the HR Management System for more details.',
-                'If a downloadable document is available for this request, you can access it after logging in.',
-            ];
+            $emailSubject = 'Request Approved – ' . $typeLabel;
+            $statusLabel = 'Approved';
+            $intro = 'Your ' . $typeLabel . ' request has been approved by the HR Administrator.';
         } else {
             $title = 'Request declined';
             $message = 'Your ' . $typeLabel . ' has been declined.';
@@ -401,21 +488,16 @@ class NotificationService
                 $message .= ' Remarks: ' . $remarks;
             }
             $type = NOTIFICATION_REQUEST_DECLINED;
-            $emailSubject = 'Your Request Has Been Declined';
-            $emailHeadline = 'Your Request Has Been Declined';
-            $paragraphs = [
-                'Your ' . $typeLabel . ' request has been declined by the HR Administrator.',
-            ];
-            if ($remarks !== '') {
-                $paragraphs[] = 'Administrator remarks: ' . $remarks;
-            }
+            $emailSubject = 'Request Rejected – ' . $typeLabel;
+            $statusLabel = 'Rejected';
+            $intro = 'Your ' . $typeLabel . ' request has been rejected by the HR Administrator.';
         }
 
         $actionUrl = $requestId > 0
             ? 'employee/requests?request=' . $requestId
             : 'employee/requests';
 
-        // Dedupe email with the same window as in-app (one delivery per event).
+        // Dedupe in-app + email for the same outcome event (prevents double-click / retry duplicates).
         $isDuplicate = false;
         if ($requestId > 0) {
             try {
@@ -431,31 +513,47 @@ class NotificationService
             }
         }
 
-        if (!$isDuplicate) {
-            $this->notifyUser(
-                $employeeUserId,
-                ROLE_EMPLOYEE,
-                $type,
-                $title,
-                $message,
-                $actionUrl,
-                'request',
-                $requestId > 0 ? $requestId : null,
-                86400
-            );
+        if ($isDuplicate) {
+            return;
+        }
 
-            $user = $this->users->findById($employeeUserId);
-            if ($user !== null) {
-                $this->safeEmail(
-                    (string) ($user['email'] ?? ''),
-                    $this->userGreetingName($user),
-                    $emailSubject,
-                    $emailHeadline,
-                    $paragraphs,
-                    'View Request Details',
-                    $actionUrl
-                );
-            }
+        $this->notifyUser(
+            $employeeUserId,
+            ROLE_EMPLOYEE,
+            $type,
+            $title,
+            $message,
+            $actionUrl,
+            'request',
+            $requestId > 0 ? $requestId : null,
+            86400
+        );
+
+        $detailLines = $this->buildRequestDetailLines(
+            $request,
+            $employeeProfile,
+            $statusLabel,
+            $approved ? null : $remarks
+        );
+        $paragraphs = array_merge([$intro], $detailLines);
+        if ($approved) {
+            $paragraphs[] = 'If a downloadable document is available for this request, '
+                . 'you can access it after logging in to the Employee Portal.';
+        } else {
+            $paragraphs[] = 'Please log in to the Employee Portal for more information about this decision.';
+        }
+
+        $user = $this->users->findById($employeeUserId);
+        if ($user !== null) {
+            $this->safeEmail(
+                (string) ($user['email'] ?? ''),
+                $this->userGreetingName($user),
+                $emailSubject,
+                $emailSubject,
+                $paragraphs,
+                'View Request',
+                $actionUrl
+            );
         }
     }
 
@@ -723,5 +821,108 @@ class NotificationService
         }
 
         return $name;
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     */
+    private function requestTypeLabel(array $request): string
+    {
+        return EmployeeRequest::typeLabel((string) ($request['request_type'] ?? ''));
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     */
+    private function requestTransactionNumber(array $request): string
+    {
+        $txn = trim((string) ($request['transaction_number'] ?? ''));
+        if ($txn !== '') {
+            return $txn;
+        }
+
+        $id = (int) ($request['id'] ?? 0);
+
+        return $id > 0 ? ('#' . $id) : '—';
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     */
+    private function formatRequestSubmittedAt(array $request): string
+    {
+        $raw = $request['created_at'] ?? null;
+        if ($raw === null || $raw === '') {
+            return date('F j, Y g:i A');
+        }
+
+        $ts = strtotime((string) $raw);
+
+        return $ts !== false ? date('F j, Y g:i A', $ts) : (string) $raw;
+    }
+
+    /**
+     * Merge employee + request join rows for notification context.
+     *
+     * @param array<string, mixed> $request
+     * @return array<string, mixed>
+     */
+    private function resolveRequestEmployeeProfile(array $request): array
+    {
+        $merged = $request;
+        $employeeId = (int) ($request['employee_id'] ?? 0);
+        if ($employeeId <= 0) {
+            return $merged;
+        }
+
+        try {
+            $profile = (new Employee())->findById($employeeId);
+            if ($profile !== null) {
+                $merged = array_merge($profile, $request);
+            }
+        } catch (Throwable) {
+            // use request join fields only
+        }
+
+        return $merged;
+    }
+
+    /**
+     * Human-readable request summary lines for email bodies (all request types).
+     *
+     * @param array<string, mixed> $request
+     * @param array<string, mixed> $employee
+     * @return list<string>
+     */
+    private function buildRequestDetailLines(
+        array $request,
+        array $employee,
+        ?string $statusLabel = null,
+        ?string $remarks = null
+    ): array {
+        $name = $this->employeeDisplayName($employee);
+        $department = trim((string) ($employee['department'] ?? $request['department'] ?? ''));
+        if ($department === '') {
+            $department = '—';
+        }
+
+        $lines = [
+            'Employee: ' . $name,
+            'Department: ' . $department,
+            'Request type: ' . $this->requestTypeLabel($request),
+            'Transaction no.: ' . $this->requestTransactionNumber($request),
+            'Date submitted: ' . $this->formatRequestSubmittedAt($request),
+        ];
+
+        if ($statusLabel !== null && $statusLabel !== '') {
+            $lines[] = 'Status: ' . $statusLabel;
+        }
+
+        $remarks = $remarks !== null ? trim($remarks) : '';
+        if ($remarks !== '') {
+            $lines[] = 'HR remarks: ' . $remarks;
+        }
+
+        return $lines;
     }
 }

@@ -141,6 +141,8 @@ class NotificationController extends BaseController
             NOTIFICATION_REQUEST_VIEWED                  => 'bi-eye',
             NOTIFICATION_REQUEST_APPROVED                => 'bi-check-circle',
             NOTIFICATION_REQUEST_DECLINED                => 'bi-x-circle',
+            NOTIFICATION_REQUEST_DELETED                 => 'bi-trash',
+            NOTIFICATION_ADMIN_ACCESS_GRANTED            => 'bi-shield-check',
             default                                      => 'bi-bell',
         };
     }

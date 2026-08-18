@@ -3595,11 +3595,13 @@ body.announce-modal-open {
 }
 
 .announce-modal-media-frame {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
-    max-height: 360px;
+    max-height: none;
     border-radius: var(--radius-sm);
-    overflow: hidden;
+    overflow: visible;
     background: var(--background);
     border: 1px solid var(--border);
 }
@@ -3607,8 +3609,9 @@ body.announce-modal-open {
 .announce-modal-media-frame img {
     display: block;
     width: 100%;
+    max-width: 100%;
     height: auto;
-    max-height: 360px;
+    max-height: min(70vh, 720px);
     object-fit: contain;
     object-position: center;
     margin: 0 auto;
@@ -3665,7 +3668,11 @@ body.announce-modal-open {
 
     .announce-modal-media-frame,
     .announce-modal-media-frame img {
-        max-height: 260px;
+        max-height: min(60vh, 480px);
+    }
+
+    .announce-modal-gallery .feed-gallery-item img {
+        max-height: min(60vh, 480px);
     }
 }
 
@@ -4456,8 +4463,47 @@ button.feed-gallery-item:focus-visible {
     margin-bottom: 8px;
 }
 
-.announce-modal-gallery .feed-gallery-item {
-    max-height: 300px;
+/* Modal: show full uploaded images (no crop), preserve aspect ratio */
+.announce-modal-gallery .feed-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: visible;
+}
+
+.announce-modal-gallery .feed-gallery.is-one,
+.announce-modal-gallery .feed-gallery.is-two,
+.announce-modal-gallery .feed-gallery.is-three,
+.announce-modal-gallery .feed-gallery.is-many {
+    grid-template-columns: 1fr;
+}
+
+.announce-modal-gallery .feed-gallery.is-three .feed-gallery-item:first-child {
+    grid-column: auto;
+}
+
+.announce-modal-gallery .feed-gallery-item,
+.announce-modal-gallery .feed-gallery.is-one .feed-gallery-item,
+.announce-modal-gallery .feed-gallery.is-many .feed-gallery-item {
+    aspect-ratio: auto;
+    max-height: none;
+    height: auto;
+    overflow: visible;
+    background: var(--background, #f4f6f9);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius-sm, 8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.announce-modal-gallery .feed-gallery-item img {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: min(70vh, 720px);
+    object-fit: contain;
+    object-position: center;
 }
 
 /* Composer multi-image grid */
@@ -6418,13 +6464,26 @@ button.feed-gallery-item:focus-visible {
 }
 
 .emp-action-btn--delete.is-disabled,
-.emp-action-btn--delete:disabled {
+.emp-action-btn--delete:disabled,
+.emp-action-btn--edit.is-disabled,
+.emp-action-btn--edit:disabled {
     opacity: 0.55;
     cursor: not-allowed;
     pointer-events: none;
     background: rgba(108, 117, 125, 0.12);
     color: #6c757d;
     border-color: transparent;
+}
+
+.admin-action-protected-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #6c757d;
+    white-space: nowrap;
+    padding: 0 4px;
 }
 
 .admin-delete-warning {
@@ -6704,6 +6763,68 @@ button.feed-gallery-item:focus-visible {
     gap: 10px;
     margin-top: 18px;
     flex-wrap: wrap;
+}
+
+/* Primary submit — matches system --primary (not Bootstrap default blue) */
+.admin-form-actions .admin-form-submit-btn,
+.admin-form-submit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 10px 18px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: #fff;
+    background: var(--primary);
+    border: 1px solid var(--primary);
+    white-space: nowrap;
+    transition: var(--transition);
+}
+
+.admin-form-actions .admin-form-submit-btn:hover:not(:disabled),
+.admin-form-submit-btn:hover:not(:disabled) {
+    background: #002a4f;
+    border-color: #002a4f;
+    color: #fff;
+}
+
+.admin-form-actions .admin-form-submit-btn:focus-visible,
+.admin-form-submit-btn:focus-visible {
+    outline: 2px solid rgba(0, 59, 109, 0.35);
+    outline-offset: 2px;
+}
+
+.admin-form-actions .admin-form-submit-btn:disabled,
+.admin-form-submit-btn:disabled {
+    opacity: 0.88;
+    cursor: wait;
+    color: #fff;
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
+.admin-form-submit-label,
+.admin-form-submit-loading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.admin-form-modal.is-submitting .admin-form-dialog {
+    pointer-events: none;
+}
+
+.admin-form-modal.is-submitting .admin-form-actions {
+    pointer-events: auto;
+}
+
+.admin-form-modal.is-submitting [data-emp-request-submit]:disabled {
+    pointer-events: none;
 }
 
 @media (max-width: 767.98px) {

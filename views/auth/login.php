@@ -4,6 +4,8 @@
  */
 $googleConfigured = !empty($googleConfigured);
 $googleAuthUrl = $googleAuthUrl ?? null;
+$prefillEmail = strtolower(trim((string) ($prefillEmail ?? '')));
+$fromInvitation = !empty($fromInvitation);
 
 // Consume flashes here so they appear inside the card (layout skips when empty).
 $loginFlashes = getFlashMessages();
@@ -19,7 +21,9 @@ $loginFlashes = getFlashMessages();
         <header class="login-card-header">
             <p class="login-kicker">HR Management System</p>
             <h1 id="login-heading">Sign in</h1>
-            <p class="login-lead">Use your registered email and password, or continue with Google.</p>
+            <p class="login-lead"><?= $fromInvitation
+                ? 'Use your invitation email and default password, or continue with Google using the same email.'
+                : 'Use your registered email and password, or continue with Google.' ?></p>
         </header>
 
         <?php if (!empty($loginFlashes)): ?>
@@ -67,6 +71,7 @@ $loginFlashes = getFlashMessages();
                         autocomplete="username"
                         inputmode="email"
                         enterkeyhint="next"
+                        value="<?= e($prefillEmail) ?>"
                         required>
                 </div>
             </div>

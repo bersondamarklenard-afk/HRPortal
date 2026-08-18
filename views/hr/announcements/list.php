@@ -7,20 +7,19 @@ $hasAny = !empty($announcements);
 ?>
 <?php if (!$hasAny): ?>
     <div class="feed-empty admin-feed-empty" data-announcement-empty>
-        <div class="feed-empty-icon">
+        <div class="feed-empty-icon" aria-hidden="true">
             <i class="bi bi-megaphone"></i>
         </div>
         <?php if ($filter === 'relevant'): ?>
-            <h3>No relevant announcements right now.</h3>
-            <p>Try Recent or All Posts, or create a new announcement to share updates.</p>
+            <h3>No relevant announcements right now</h3>
+            <p>Try Recent or All Posts, or use New Announcement above to share an update.</p>
+        <?php elseif ($filter === 'recent'): ?>
+            <h3>No announcements yet</h3>
+            <p>Published announcements will appear here once you create and share them.</p>
         <?php else: ?>
-            <h3>No announcements have been created yet.</h3>
-            <p>Create your first announcement to share updates with employees and the public.</p>
+            <h3>No announcements yet</h3>
+            <p>Create your first announcement using the button above to share updates with employees.</p>
         <?php endif; ?>
-        <a href="<?= url('hr/announcements/create') ?>" class="btn btn-primary">
-            <i class="bi bi-plus-lg me-2"></i>
-            New Announcement
-        </a>
     </div>
 <?php else: ?>
     <div class="feed-list admin-feed-list" data-announcement-list>

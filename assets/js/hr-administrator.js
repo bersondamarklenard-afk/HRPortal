@@ -638,6 +638,13 @@
         /* Admin edit */
         var adminEdit = event.target.closest('[data-admin-edit]');
         if (adminEdit && root.contains(adminEdit)) {
+            if (adminEdit.disabled || adminEdit.hasAttribute('data-admin-edit-locked')) {
+                return;
+            }
+            if (adminEdit.getAttribute('data-is-primary') === '1') {
+                showToast('The Primary Administrator account cannot be modified.', true);
+                return;
+            }
             event.preventDefault();
             openAdminForm({
                 id: adminEdit.getAttribute('data-id'),
@@ -645,7 +652,7 @@
                 email: adminEdit.getAttribute('data-email'),
                 active: adminEdit.getAttribute('data-active') === '1',
                 isSelf: adminEdit.getAttribute('data-is-self') === '1',
-                isPrimary: adminEdit.getAttribute('data-is-primary') === '1'
+                isPrimary: false
             });
             return;
         }

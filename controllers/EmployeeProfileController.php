@@ -22,6 +22,7 @@ class EmployeeProfileController extends EmployeePortalController
                 'contact_number' => (string) ($employee['contact_number'] ?? ''),
                 'address'        => (string) ($employee['address'] ?? ''),
             ],
+            'editContact'  => isset($_GET['edit_contact']) && (string) $_GET['edit_contact'] !== '0',
         ]);
     }
 
@@ -61,6 +62,7 @@ class EmployeeProfileController extends EmployeePortalController
                     'contact_number' => $contact,
                     'address'        => $address,
                 ],
+                'editContact'  => true,
             ]);
             return;
         }
@@ -121,9 +123,9 @@ class EmployeeProfileController extends EmployeePortalController
             redirect('employee/profile#password');
         }
 
-        // Need password_hash — findById doesn't include it
-        $authUser = $userModel->findByEmail((string) ($userById['email'] ?? $employee['email'] ?? ''));
-        if ($authUser === null || !verifyPassword($current, (string) $authUser['password_hash'])) {
+        // Need password_hash from the canonical users row (findById includes it).
+        $authUser = $userById;
+        if (!verifyPassword($current, (string) ($authUser['password_hash'] ?? ''))) {
             flash('error', 'Current password is incorrect.');
             redirect('employee/profile#password');
         }

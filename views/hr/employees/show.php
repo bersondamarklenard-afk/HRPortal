@@ -29,6 +29,7 @@ $sent = (string) ($employee['invitation_sent_at'] ?? '');
 $act = (string) ($employee['invitation_activated_at'] ?? '');
 $contact = trim((string) ($employee['contact_number'] ?? ''));
 $address = trim((string) ($employee['address'] ?? ''));
+$isPrimary = isPrimaryAdministratorEmail((string) ($employee['email'] ?? ''));
 ?>
 
 <div class="employee-view">
@@ -43,7 +44,7 @@ $address = trim((string) ($employee['address'] ?? ''));
                 <i class="bi bi-arrow-left" aria-hidden="true"></i>
                 <span>Back</span>
             </a>
-            <?php if (empty($employee['invitation_activated_at'])): ?>
+            <?php if (!$isPrimary && empty($employee['invitation_activated_at'])): ?>
                 <form
                     method="POST"
                     action="<?= e(url('hr/employees/resend-invitation/' . $employeeId)) ?>"
@@ -55,10 +56,12 @@ $address = trim((string) ($employee['address'] ?? ''));
                     </button>
                 </form>
             <?php endif; ?>
-            <a href="<?= url('hr/employees/edit/' . $employeeId) ?>" class="btn profile-btn-primary">
-                <i class="bi bi-pencil" aria-hidden="true"></i>
-                <span>Edit Employee</span>
-            </a>
+            <?php if (!$isPrimary): ?>
+                <a href="<?= url('hr/employees/edit/' . $employeeId) ?>" class="btn profile-btn-primary">
+                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                    <span>Edit Employee</span>
+                </a>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -83,12 +86,6 @@ $address = trim((string) ($employee['address'] ?? ''));
                 </div>
                 <p class="employee-view-role"><?= e($employee['position'] ?? 'N/A') ?></p>
                 <div class="employee-view-identity-chips">
-                    <?php if (!empty($employee['employee_number'])): ?>
-                        <span class="employee-view-chip">
-                            <i class="bi bi-hash" aria-hidden="true"></i>
-                            <?= e((string) $employee['employee_number']) ?>
-                        </span>
-                    <?php endif; ?>
                     <span class="employee-view-chip">
                         <i class="bi bi-building" aria-hidden="true"></i>
                         <?= e($employee['department'] ?? 'N/A') ?>
@@ -136,10 +133,6 @@ $address = trim((string) ($employee['address'] ?? ''));
                 <h4 id="empViewEmployment">Employment Information</h4>
             </header>
             <dl class="employee-view-fields">
-                <div class="employee-view-field">
-                    <dt>Employee Number</dt>
-                    <dd><?= e(($employee['employee_number'] ?? '') !== '' ? (string) $employee['employee_number'] : '—') ?></dd>
-                </div>
                 <div class="employee-view-field">
                     <dt>Department</dt>
                     <dd><?= e($employee['department'] ?? 'N/A') ?></dd>

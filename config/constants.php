@@ -36,6 +36,7 @@ define('UPLOAD_BASE', 'uploads');
 define('UPLOAD_ANNOUNCEMENTS', UPLOAD_BASE . '/announcements');
 define('UPLOAD_PDS', UPLOAD_BASE . '/pds');
 define('UPLOAD_REQUEST_FORMS', UPLOAD_BASE . '/request_forms');
+define('UPLOAD_REQUEST_REVIEWS', UPLOAD_BASE . '/request_reviews');
 define('UPLOAD_EMPLOYEE_DOCUMENTS', UPLOAD_BASE . '/employee_documents');
 define('UPLOAD_PROFILE_PHOTOS', UPLOAD_BASE . '/profile_photos');
 
@@ -132,3 +133,4 @@ define('NOTIFICATION_REQUEST_VIEWED', 'request_viewed');
 define('NOTIFICATION_REQUEST_APPROVED', 'request_approved');
 define('NOTIFICATION_REQUEST_DECLINED', 'request_declined');
 define('NOTIFICATION_REQUEST_DELETED', 'request_deleted');
+define('NOTIFICATION_ADMIN_ACCESS_GRANTED', 'admin_access_granted');

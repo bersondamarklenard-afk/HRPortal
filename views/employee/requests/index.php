@@ -160,9 +160,22 @@
                 </div>
                 <p class="admin-form-error" data-emp-request-form-error hidden></p>
                 <div class="admin-form-actions">
-                    <button type="button" class="btn confirm-btn-cancel" data-emp-request-form-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary">
-                        <span data-emp-request-submit-label>Submit Request</span>
+                    <button type="button" class="btn confirm-btn-cancel" data-emp-request-form-close>
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        class="btn admin-form-submit-btn"
+                        data-emp-request-submit
+                        aria-busy="false">
+                        <span class="admin-form-submit-label" data-emp-request-submit-label>
+                            <i class="bi bi-send" aria-hidden="true"></i>
+                            Submit Request
+                        </span>
+                        <span class="admin-form-submit-loading" data-emp-request-submit-loading hidden>
+                            <span class="confirm-spinner" aria-hidden="true"></span>
+                            Submitting Request…
+                        </span>
                     </button>
                 </div>
             </form>
@@ -260,7 +273,7 @@
                 </section>
 
                 <section class="request-detail-section" data-emp-detail-attachment-section hidden>
-                    <h3>Attachments</h3>
+                    <h3>Your Attachment</h3>
                     <div class="request-attachment-row">
                         <div class="request-attachment-meta">
                             <i class="bi bi-paperclip" aria-hidden="true"></i>
@@ -270,6 +283,25 @@
                             href="#"
                             class="btn btn-sm request-attachment-download"
                             data-emp-detail-attachment
+                            target="_blank"
+                            rel="noopener">
+                            <i class="bi bi-download" aria-hidden="true"></i>
+                            Download
+                        </a>
+                    </div>
+                </section>
+
+                <section class="request-detail-section" data-emp-detail-review-attachment-section hidden>
+                    <h3>HR Supporting Document</h3>
+                    <div class="request-attachment-row">
+                        <div class="request-attachment-meta">
+                            <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+                            <span data-emp-detail-review-attachment-name>HR supporting document</span>
+                        </div>
+                        <a
+                            href="#"
+                            class="btn btn-sm request-attachment-download"
+                            data-emp-detail-review-attachment
                             target="_blank"
                             rel="noopener">
                             <i class="bi bi-download" aria-hidden="true"></i>

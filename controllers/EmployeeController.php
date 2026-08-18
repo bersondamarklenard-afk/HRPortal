@@ -170,6 +170,11 @@ class EmployeeController extends BaseController
             redirect('hr/employees?tab=pending');
         }
 
+        if (!canModifyEmployeeRecord($employee)) {
+            flash('danger', 'The Primary Administrator cannot be modified from the Employee Management system.');
+            redirect('hr/employees');
+        }
+
         /** @var list<string> $departments */
         $departments = (new Department())->getNames();
 
@@ -199,6 +204,11 @@ class EmployeeController extends BaseController
         if (!Employee::isProfileComplete($original)) {
             flash('danger', 'Pending registrations cannot be edited until the employee completes their profile.');
             redirect('hr/employees?tab=pending');
+        }
+
+        if (!canModifyEmployeeRecord($original)) {
+            flash('danger', 'The Primary Administrator cannot be modified from the Employee Management system.');
+            redirect('hr/employees');
         }
 
         /** @var list<string> $departments */
@@ -515,6 +525,11 @@ class EmployeeController extends BaseController
             redirect('hr/employees?tab=pending');
         }
 
+        if (!canModifyEmployeeRecord($employee)) {
+            flash('danger', 'The Primary Administrator cannot be modified from the Employee Management system.');
+            redirect('hr/employees');
+        }
+
         if (!empty($employee['invitation_activated_at'])) {
             flash('warning', 'This account is already activated. No invitation is needed.');
             $redirect = Employee::isProfileComplete($employee)
@@ -588,32 +603,78 @@ class EmployeeController extends BaseController
 
     /**
      * Delete Employee (includes pending registrations).
+     * Accepts POST (preferred, CSRF + JSON) or legacy GET redirects.
      */
-    public function delete($id): void
+    public function delete(string $id): void
     {
+        $wantsJson = $this->wantsJson();
+        $employeeId = (int) $id;
+
+        // Prefer POST with CSRF for destructive actions.
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        if ($method === 'POST') {
+            if (!validateCsrfToken($_POST['_token'] ?? null)) {
+                $this->deleteRespond(
+                    false,
+                    'Invalid security token. Please refresh and try again.',
+                    419,
+                    $wantsJson,
+                    false
+                );
+            }
+        } elseif ($method !== 'GET') {
+            $this->deleteRespond(false, 'Method not allowed.', 405, $wantsJson, false);
+        }
+
+        if (authUserRole() !== ROLE_HR || (int) (authUserId() ?? 0) <= 0) {
+            $this->deleteRespond(false, 'Unauthorized.', 403, $wantsJson, false);
+        }
+
         $employeeModel = new Employee();
+        $employee = $employeeModel->findById($employeeId);
 
-        $employee = $employeeModel->findById((int) $id);
-
-        if (!$employee) {
-            flash('danger', 'Employee not found.');
-            redirect('hr/employees');
+        if ($employee === null) {
+            $this->deleteRespond(false, 'Employee not found.', 404, $wantsJson, false);
         }
 
-        $wasPending = !Employee::isProfileComplete($employee);
+        $result = $employeeModel->deleteByIdDetailed($employeeId);
+        $wasPending = !empty($result['was_pending']);
+        $ok = !empty($result['ok']);
+        $message = (string) ($result['message'] ?? ($ok ? 'Employee deleted successfully.' : 'Unable to delete this employee.'));
+        $http = $ok ? 200 : match ((string) ($result['code'] ?? '')) {
+            'not_found', 'invalid_id' => 404,
+            'self_delete', 'primary_admin', 'last_admin', 'fk_constraint' => 422,
+            default => 500,
+        };
 
-        try {
-            $employeeModel->delete((int) $id);
-            flash(
-                'success',
-                $wasPending
-                    ? 'Pending registration removed successfully.'
-                    : 'Employee deleted successfully.'
-            );
-        } catch (Throwable $e) {
-            flash('danger', 'Unable to delete employee.');
+        $this->deleteRespond($ok, $message, $http, $wantsJson, $wasPending, (string) ($result['code'] ?? ''));
+    }
+
+    private function wantsJson(): bool
+    {
+        return strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+            || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+    }
+
+    private function deleteRespond(
+        bool $ok,
+        string $message,
+        int $status,
+        bool $wantsJson,
+        bool $wasPending,
+        string $code = ''
+    ): never {
+        if ($wantsJson) {
+            $this->json([
+                'ok'          => $ok,
+                'message'     => $message,
+                'code'        => $code,
+                'was_pending' => $wasPending,
+                'pending_count' => $ok ? (new Employee())->countPendingRegistrations() : null,
+            ], $ok ? $status : max($status, 400));
         }
 
+        flash($ok ? 'success' : 'danger', $message);
         redirect($wasPending ? 'hr/employees?tab=pending' : 'hr/employees');
     }
 }

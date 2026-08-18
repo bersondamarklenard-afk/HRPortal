@@ -22,6 +22,8 @@ declare(strict_types=1);
  *   invite_expiry_hours: int,
  *   organization_name: string,
  *   organization_location: string,
+ *   logo_url: string,
+ *   public_asset_base_url: string,
  *   ssl_verify: bool,
  *   debug: bool
  * }
@@ -29,6 +31,8 @@ declare(strict_types=1);
 $password = (string) env('MAIL_PASSWORD', '');
 // Gmail App Passwords are often shown with spaces — strip them.
 $password = str_replace(' ', '', $password);
+
+$publicAssetBase = rtrim(trim((string) env('PUBLIC_ASSET_BASE_URL', '')), '/');
 
 return [
     'mailer' => strtolower((string) env('MAIL_MAILER', 'smtp')),
@@ -47,6 +51,10 @@ return [
             ? ORGANIZATION_LOCATION_DEFAULT
             : 'General Emilio Aguinaldo, Cavite'
     ),
+    // Full public URL for the logo in HTML emails (https://… preferred). Empty = derive from base + path.
+    'logo_url' => trim((string) env('MAIL_LOGO_URL', '')),
+    // Optional CDN/public origin for mail assets when APP_URL is not the public domain.
+    'public_asset_base_url' => $publicAssetBase,
     // XAMPP often lacks a complete CA bundle; default false in development.
     'ssl_verify' => filter_var(
         env('MAIL_SSL_VERIFY', env('APP_ENV', 'production') === 'production' ? 'true' : 'false'),

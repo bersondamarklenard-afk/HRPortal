@@ -10,7 +10,7 @@ require_once __DIR__ . '/BaseModel.php';
 class User extends BaseModel
 {
     private const USER_SELECT = 'id, email, google_id, name, password_hash, auth_provider, role, is_active,
-        email_verified_at, password_changed_at, last_login_at, created_at, updated_at';
+        email_verified_at, password_changed_at, first_login_completed_at, last_login_at, created_at, updated_at';
 
     /**
      * Find a user by email address.
@@ -24,10 +24,11 @@ class User extends BaseModel
             return null;
         }
 
+        // Match case-insensitively; store/compare trimmed lowercase emails everywhere.
         $stmt = $this->db->prepare(
             'SELECT ' . self::USER_SELECT . '
              FROM users
-             WHERE email = :email
+             WHERE LOWER(TRIM(email)) = :email
              LIMIT 1'
         );
 
@@ -147,13 +148,29 @@ class User extends BaseModel
     }
 
     /**
-     * Whether the account still uses the temporary default password (email/password).
+     * Whether the account still needs first-time setup (password change page).
+     * Based on first_login_completed_at — not merely “using the default password”.
      *
+     * @param array<string, mixed> $user
+     */
+    public static function needsFirstLoginSetup(array $user): bool
+    {
+        // Prefer the durable first-login flag when present on the row.
+        if (array_key_exists('first_login_completed_at', $user)) {
+            return empty($user['first_login_completed_at']);
+        }
+
+        // Legacy fallback before migration.
+        return empty($user['password_changed_at']);
+    }
+
+    /**
+     * @deprecated Use needsFirstLoginSetup()
      * @param array<string, mixed> $user
      */
     public static function needsPasswordChange(array $user): bool
     {
-        return empty($user['password_changed_at']);
+        return self::needsFirstLoginSetup($user);
     }
 
     /**
@@ -165,13 +182,59 @@ class User extends BaseModel
             return;
         }
 
-        $stmt = $this->db->prepare('
-            UPDATE users
-            SET password_changed_at = NOW(),
-                updated_at = NOW()
-            WHERE id = :id
-        ');
-        $stmt->execute(['id' => $userId]);
+        try {
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET password_changed_at = NOW(),
+                    first_login_completed_at = COALESCE(first_login_completed_at, NOW()),
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute(['id' => $userId]);
+        } catch (Throwable) {
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET password_changed_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute(['id' => $userId]);
+        }
+    }
+
+    /**
+     * Permanently mark first-time login/setup as completed.
+     */
+    public function markFirstLoginCompleted(int $userId): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+
+        try {
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET first_login_completed_at = COALESCE(first_login_completed_at, NOW()),
+                    password_changed_at = COALESCE(password_changed_at, NOW()),
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute(['id' => $userId]);
+        } catch (Throwable) {
+            // Column missing before migration — fall back to password_changed_at only.
+            $this->markPasswordChanged($userId);
+        }
+    }
+
+    public function hasCompletedFirstLogin(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        $user = $this->findById($userId);
+
+        return $user !== null && !self::needsFirstLoginSetup($user);
     }
 
 
@@ -233,7 +296,8 @@ class User extends BaseModel
     }
 
     /**
-     * Replace a user password hash and clear the temporary-password requirement.
+     * Replace a user password hash and stamp first-login / password-changed markers.
+     * Returns true only when the new password verifies against the stored hash.
      */
     public function updatePassword(int $id, string $newPassword): bool
     {
@@ -241,23 +305,48 @@ class User extends BaseModel
             return false;
         }
 
-        $stmt = $this->db->prepare('
-            UPDATE users
-            SET password_hash = :password_hash,
-                password_changed_at = NOW(),
-                updated_at = NOW()
-            WHERE id = :id
-        ');
-        $stmt->execute([
-            'password_hash' => hashPassword($newPassword),
-            'id'            => $id,
-        ]);
+        $hash = hashPassword($newPassword);
 
-        return $stmt->rowCount() >= 0;
+        try {
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET password_hash = :password_hash,
+                    password_changed_at = NOW(),
+                    first_login_completed_at = COALESCE(first_login_completed_at, NOW()),
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute([
+                'password_hash' => $hash,
+                'id'            => $id,
+            ]);
+        } catch (Throwable) {
+            // Pre-migration schemas without first_login_completed_at.
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET password_hash = :password_hash,
+                    password_changed_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute([
+                'password_hash' => $hash,
+                'id'            => $id,
+            ]);
+        }
+
+        // Never report success unless the row holds a hash that verifies the plain password.
+        $user = $this->findById($id);
+        if ($user === null) {
+            return false;
+        }
+
+        return verifyPassword($newPassword, (string) ($user['password_hash'] ?? ''));
     }
 
     /**
-     * Set a temporary password (admin/employee provisioning) and force change on next password login.
+     * Set a temporary password (admin/employee provisioning).
+     * Forces first-time setup on next login (password + first_login flags cleared).
      */
     public function setTemporaryPassword(int $id, string $newPassword): bool
     {
@@ -265,19 +354,41 @@ class User extends BaseModel
             return false;
         }
 
-        $stmt = $this->db->prepare('
-            UPDATE users
-            SET password_hash = :password_hash,
-                password_changed_at = NULL,
-                updated_at = NOW()
-            WHERE id = :id
-        ');
-        $stmt->execute([
-            'password_hash' => hashPassword($newPassword),
-            'id'            => $id,
-        ]);
+        $hash = hashPassword($newPassword);
 
-        return true;
+        try {
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET password_hash = :password_hash,
+                    password_changed_at = NULL,
+                    first_login_completed_at = NULL,
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute([
+                'password_hash' => $hash,
+                'id'            => $id,
+            ]);
+        } catch (Throwable) {
+            $stmt = $this->db->prepare('
+                UPDATE users
+                SET password_hash = :password_hash,
+                    password_changed_at = NULL,
+                    updated_at = NOW()
+                WHERE id = :id
+            ');
+            $stmt->execute([
+                'password_hash' => $hash,
+                'id'            => $id,
+            ]);
+        }
+
+        $user = $this->findById($id);
+        if ($user === null) {
+            return false;
+        }
+
+        return verifyPassword($newPassword, (string) ($user['password_hash'] ?? ''));
     }
 
     /**
@@ -368,6 +479,7 @@ class User extends BaseModel
 
     /**
      * Update HR administrator profile fields.
+     * Refuses changes to the Primary Administrator account.
      */
     public function updateAdministrator(int $id, string $email, ?string $name, bool $isActive, ?string $newPassword = null): bool
     {
@@ -375,7 +487,19 @@ class User extends BaseModel
             return false;
         }
 
+        $existing = $this->findById($id);
+        if ($existing === null || ($existing['role'] ?? '') !== ROLE_HR) {
+            return false;
+        }
+        if (isPrimaryAdministratorEmail((string) ($existing['email'] ?? ''))) {
+            return false;
+        }
+
         $email = strtolower(trim($email));
+        if (isPrimaryAdministratorEmail($email)) {
+            return false;
+        }
+
         $name = $name !== null ? trim($name) : null;
         if ($name === '') {
             $name = null;
@@ -389,6 +513,7 @@ class User extends BaseModel
                     is_active = :is_active,
                     password_hash = :password_hash,
                     password_changed_at = NULL,
+                    first_login_completed_at = NULL,
                     updated_at = NOW()
                 WHERE id = :id
                   AND role = :role
@@ -450,6 +575,7 @@ class User extends BaseModel
                     is_active = :is_active,
                     password_hash = :password_hash,
                     password_changed_at = NULL,
+                    first_login_completed_at = NULL,
                     updated_at = NOW()
                 WHERE id = :id
                   AND role = :employee_role

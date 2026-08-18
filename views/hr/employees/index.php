@@ -22,7 +22,8 @@ $pendingCount = (int) ($pendingCount ?? 0);
     data-employees-root
     data-active-tab="<?= e($tab) ?>"
     data-partial-url="<?= e(url('hr/employees')) ?>"
-    data-realtime-url="<?= e(url('hr/realtime/employees')) ?>">
+    data-realtime-url="<?= e(url('hr/realtime/employees')) ?>"
+    data-csrf="<?= e(csrfToken()) ?>">
 
     <div class="admin-manage-tabs" role="tablist" aria-label="Employee management sections">
         <a
@@ -223,7 +224,21 @@ $pendingCount = (int) ($pendingCount ?? 0);
             <p class="confirm-modal-message" id="hrEmployeeDeleteMessage">
                 This employee record will be permanently deleted. This action cannot be undone.
             </p>
-            <p class="confirm-modal-subject" data-delete-confirm-name hidden></p>
+            <dl class="request-delete-summary" data-delete-confirm-summary>
+                <div>
+                    <dt>Employee Name</dt>
+                    <dd data-delete-confirm-name>—</dd>
+                </div>
+                <div>
+                    <dt>Email Address</dt>
+                    <dd data-delete-confirm-email>—</dd>
+                </div>
+            </dl>
+            <p class="admin-delete-warning" data-delete-confirm-warning>
+                <strong>This action cannot be undone.</strong>
+                Deleting this employee will permanently remove their profile and login access.
+            </p>
+            <p class="request-delete-password-error text-danger" data-delete-confirm-error hidden></p>
             <div class="confirm-modal-actions">
                 <button
                     type="button"
@@ -237,7 +252,7 @@ $pendingCount = (int) ($pendingCount ?? 0);
                     data-delete-confirm-submit>
                     <span class="confirm-btn-label" data-delete-confirm-label>
                         <i class="bi bi-trash" aria-hidden="true"></i>
-                        Delete
+                        Confirm Delete
                     </span>
                     <span class="confirm-btn-loading" data-delete-confirm-loading hidden>
                         <span class="confirm-spinner" aria-hidden="true"></span>

@@ -87,6 +87,17 @@ class EmployeeRequest extends BaseModel
     }
 
     /**
+     * Whether a newly submitted request should appear in the HR processing queue.
+     * All employee-portal submissions use Employee workspace and are HR-actionable.
+     */
+    public static function shouldShowInHrQueue(string $submitterRole, int $ownerUserId, int $submitterUserId): bool
+    {
+        unset($submitterRole, $ownerUserId, $submitterUserId);
+
+        return true;
+    }
+
+    /**
      * Efficient pending-request count for HR dashboards (employee requesters only).
      */
     public function countPending(): int
@@ -95,14 +106,11 @@ class EmployeeRequest extends BaseModel
             $stmt = $this->db->prepare('
                 SELECT COUNT(*) AS total
                 FROM employee_requests
-                INNER JOIN employees ON employees.id = employee_requests.employee_id
-                INNER JOIN users ON users.id = employees.user_id
                 WHERE employee_requests.status = :status
-                  AND users.role = :employee_role
+                  AND employee_requests.hr_queue_visible = 1
             ');
             $stmt->execute([
-                'status'         => REQUEST_STATUS_PENDING,
-                'employee_role'  => ROLE_EMPLOYEE,
+                'status' => REQUEST_STATUS_PENDING,
             ]);
             $row = $stmt->fetch();
 
@@ -152,7 +160,7 @@ class EmployeeRequest extends BaseModel
                     'employee_id' => $employeeId,
                 ]);
             } else {
-                // HR portal: only requests submitted by regular employees.
+                // HR portal: only requests intended for HRMO processing.
                 $stmt = $this->db->prepare("
                     SELECT
                         COUNT(*) AS total,
@@ -166,14 +174,11 @@ class EmployeeRequest extends BaseModel
                             SUM(CASE WHEN employee_requests.status = :pending2 THEN 1 ELSE 0 END)
                         ) AS status_sig
                     FROM employee_requests
-                    INNER JOIN employees ON employees.id = employee_requests.employee_id
-                    INNER JOIN users ON users.id = employees.user_id
-                    WHERE users.role = :employee_role
+                    WHERE employee_requests.hr_queue_visible = 1
                 ");
                 $stmt->execute([
-                    'pending'        => REQUEST_STATUS_PENDING,
-                    'pending2'       => REQUEST_STATUS_PENDING,
-                    'employee_role'  => ROLE_EMPLOYEE,
+                    'pending'  => REQUEST_STATUS_PENDING,
+                    'pending2' => REQUEST_STATUS_PENDING,
                 ]);
             }
 
@@ -237,9 +242,8 @@ class EmployeeRequest extends BaseModel
         $where = [];
         $params = [];
 
-        // HR list: only legitimate employee requesters (never HR/admin accounts).
-        $where[] = 'users.role = :employee_role';
-        $params['employee_role'] = ROLE_EMPLOYEE;
+        // HR list: requests flagged for HRMO processing at submission time.
+        $where[] = 'employee_requests.hr_queue_visible = 1';
 
         $search = $search !== null ? trim($search) : '';
         $type = $type !== null ? trim($type) : '';
@@ -283,7 +287,6 @@ class EmployeeRequest extends BaseModel
                 SELECT COUNT(*) AS total
                 FROM employee_requests
                 INNER JOIN employees ON employees.id = employee_requests.employee_id
-                INNER JOIN users ON users.id = employees.user_id
                 {$whereSql}
             ";
             $countStmt = $this->db->prepare($countSql);
@@ -325,7 +328,6 @@ class EmployeeRequest extends BaseModel
                 employees.position
             FROM employee_requests
             INNER JOIN employees ON employees.id = employee_requests.employee_id
-            INNER JOIN users ON users.id = employees.user_id
             {$whereSql}
             ORDER BY {$orderSql}
             LIMIT {$perPage} OFFSET {$offset}
@@ -432,7 +434,9 @@ class EmployeeRequest extends BaseModel
         int $id,
         string $status,
         int $reviewedBy,
-        ?string $declineReason = null
+        ?string $declineReason = null,
+        ?string $reviewAttachmentPath = null,
+        ?string $reviewAttachmentName = null
     ): array {
         if ($id <= 0) {
             return [
@@ -458,6 +462,10 @@ class EmployeeRequest extends BaseModel
             $declineReason = null;
         }
 
+        $reviewPath = $reviewAttachmentPath !== null ? trim($reviewAttachmentPath) : '';
+        $reviewName = $reviewAttachmentName !== null ? trim($reviewAttachmentName) : '';
+        $hasReviewAttachment = $reviewPath !== '';
+
         // Prefer a valid reviewer FK; never fail the whole review if the user id is missing.
         $reviewerId = null;
         if ($reviewedBy > 0) {
@@ -473,25 +481,51 @@ class EmployeeRequest extends BaseModel
         }
 
         try {
-            $stmt = $this->db->prepare('
-                UPDATE employee_requests
-                SET
-                    status = ?,
-                    reviewed_by = ?,
-                    reviewed_at = NOW(),
-                    decline_reason = ?,
-                    updated_at = NOW()
-                WHERE id = ?
-                  AND status = ?
-            ');
+            if ($hasReviewAttachment) {
+                $stmt = $this->db->prepare('
+                    UPDATE employee_requests
+                    SET
+                        status = ?,
+                        reviewed_by = ?,
+                        reviewed_at = NOW(),
+                        decline_reason = ?,
+                        review_attachment_path = ?,
+                        review_attachment_name = ?,
+                        updated_at = NOW()
+                    WHERE id = ?
+                      AND status = ?
+                ');
 
-            $stmt->execute([
-                $status,
-                $reviewerId,
-                $declineReason,
-                $id,
-                REQUEST_STATUS_PENDING,
-            ]);
+                $stmt->execute([
+                    $status,
+                    $reviewerId,
+                    $declineReason,
+                    $reviewPath,
+                    $reviewName !== '' ? $reviewName : null,
+                    $id,
+                    REQUEST_STATUS_PENDING,
+                ]);
+            } else {
+                $stmt = $this->db->prepare('
+                    UPDATE employee_requests
+                    SET
+                        status = ?,
+                        reviewed_by = ?,
+                        reviewed_at = NOW(),
+                        decline_reason = ?,
+                        updated_at = NOW()
+                    WHERE id = ?
+                      AND status = ?
+                ');
+
+                $stmt->execute([
+                    $status,
+                    $reviewerId,
+                    $declineReason,
+                    $id,
+                    REQUEST_STATUS_PENDING,
+                ]);
+            }
 
             // Do not rely only on rowCount() — MariaDB/PDO can return 0 in some drivers.
             $verify = $this->db->prepare('
@@ -821,10 +855,20 @@ class EmployeeRequest extends BaseModel
             );
         }
 
+        $submitterUserId = isset($data['submitted_by_user_id'])
+            ? (int) $data['submitted_by_user_id']
+            : 0;
+        $submitterUserId = $submitterUserId > 0 ? $submitterUserId : null;
+        $hrQueueVisible = array_key_exists('hr_queue_visible', $data)
+            ? ((int) (bool) $data['hr_queue_visible'])
+            : 1;
+
         $stmt = $this->db->prepare('
             INSERT INTO employee_requests (
                 transaction_number,
                 employee_id,
+                submitted_by_user_id,
+                hr_queue_visible,
                 request_type,
                 status,
                 reason,
@@ -837,6 +881,8 @@ class EmployeeRequest extends BaseModel
             ) VALUES (
                 :transaction_number,
                 :employee_id,
+                :submitted_by_user_id,
+                :hr_queue_visible,
                 :request_type,
                 :status,
                 :reason,
@@ -855,19 +901,21 @@ class EmployeeRequest extends BaseModel
         }
 
         $stmt->execute([
-            'transaction_number' => $transactionNumber,
-            'employee_id'        => $employeeId,
-            'request_type'       => $type,
-            'status'             => REQUEST_STATUS_PENDING,
-            'reason'             => ($data['reason'] ?? '') !== '' ? (string) $data['reason'] : null,
-            'leave_type'         => ($data['leave_type'] ?? '') !== '' ? (string) $data['leave_type'] : null,
-            'leave_start_date'   => ($data['leave_start_date'] ?? '') !== '' ? (string) $data['leave_start_date'] : null,
-            'leave_end_date'     => ($data['leave_end_date'] ?? '') !== '' ? (string) $data['leave_end_date'] : null,
-            'leave_days'         => isset($data['leave_days']) && $data['leave_days'] !== ''
+            'transaction_number'   => $transactionNumber,
+            'employee_id'          => $employeeId,
+            'submitted_by_user_id' => $submitterUserId,
+            'hr_queue_visible'     => $hrQueueVisible,
+            'request_type'         => $type,
+            'status'               => REQUEST_STATUS_PENDING,
+            'reason'               => ($data['reason'] ?? '') !== '' ? (string) $data['reason'] : null,
+            'leave_type'           => ($data['leave_type'] ?? '') !== '' ? (string) $data['leave_type'] : null,
+            'leave_start_date'     => ($data['leave_start_date'] ?? '') !== '' ? (string) $data['leave_start_date'] : null,
+            'leave_end_date'       => ($data['leave_end_date'] ?? '') !== '' ? (string) $data['leave_end_date'] : null,
+            'leave_days'           => isset($data['leave_days']) && $data['leave_days'] !== ''
                 ? (float) $data['leave_days']
                 : null,
-            'attachment_path'    => ($data['attachment_path'] ?? '') !== '' ? (string) $data['attachment_path'] : null,
-            'attachment_name'    => ($data['attachment_name'] ?? '') !== '' ? (string) $data['attachment_name'] : null,
+            'attachment_path'      => ($data['attachment_path'] ?? '') !== '' ? (string) $data['attachment_path'] : null,
+            'attachment_name'      => ($data['attachment_name'] ?? '') !== '' ? (string) $data['attachment_name'] : null,
         ]);
 
         return (int) $this->db->lastInsertId();
@@ -882,6 +930,7 @@ class EmployeeRequest extends BaseModel
      *   code?: string,
      *   request?: array<string, mixed>,
      *   attachment_path?: ?string,
+     *   review_attachment_path?: ?string,
      *   error?: string
      * }
      */
@@ -906,6 +955,8 @@ class EmployeeRequest extends BaseModel
 
         $attachmentPath = trim((string) ($row['attachment_path'] ?? ''));
         $attachmentPath = $attachmentPath !== '' ? $attachmentPath : null;
+        $reviewAttachmentPath = trim((string) ($row['review_attachment_path'] ?? ''));
+        $reviewAttachmentPath = $reviewAttachmentPath !== '' ? $reviewAttachmentPath : null;
 
         try {
             $stmt = $this->db->prepare('
@@ -927,10 +978,11 @@ class EmployeeRequest extends BaseModel
             }
 
             return [
-                'ok'              => true,
-                'message'         => 'Request deleted successfully.',
-                'request'         => $row,
-                'attachment_path' => $attachmentPath,
+                'ok'                     => true,
+                'message'                => 'Request deleted successfully.',
+                'request'                => $row,
+                'attachment_path'        => $attachmentPath,
+                'review_attachment_path' => $reviewAttachmentPath,
             ];
         } catch (Exception $e) {
             return [

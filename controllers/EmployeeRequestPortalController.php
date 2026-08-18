@@ -115,6 +115,14 @@ class EmployeeRequestPortalController extends EmployeePortalController
             'reason'       => $reason,
         ];
 
+        $submitterUserId = (int) (authUserId() ?? 0);
+        $ownerUserId = (int) ($employee['user_id'] ?? 0);
+        $submitterRole = (string) (authUserRole() ?? '');
+        $hrQueueVisible = EmployeeRequest::shouldShowInHrQueue($submitterRole, $ownerUserId, $submitterUserId);
+
+        $data['submitted_by_user_id'] = $submitterUserId > 0 ? $submitterUserId : null;
+        $data['hr_queue_visible'] = $hrQueueVisible ? 1 : 0;
+
         if ($type === REQUEST_TYPE_LEAVE) {
             if ($leaveType === '' || !isset(LEAVE_TYPES[$leaveType])) {
                 $respond('Please select a leave type.', false, 422);
@@ -173,9 +181,9 @@ class EmployeeRequestPortalController extends EmployeePortalController
             $model = new EmployeeRequest();
             $requestId = $model->create($data);
             $request = $model->findById($requestId);
-            if ($request !== null) {
+            if ($request !== null && $hrQueueVisible) {
                 (new NotificationService())->newEmployeeRequest($employee, $request);
-            } else {
+            } elseif ($request === null && $hrQueueVisible) {
                 (new NotificationService())->newEmployeeRequest($employee, [
                     'id'           => $requestId,
                     'request_type' => $type,
@@ -215,16 +223,16 @@ class EmployeeRequestPortalController extends EmployeePortalController
             exit;
         }
 
-        // Only allow downloads for approved requests with an attachment
-        if (($request['status'] ?? '') !== REQUEST_STATUS_APPROVED) {
-            // Still allow downloading supporting file they uploaded? Spec says
-            // "Download generated documents after approval" — only when approved.
-            // If they attached something themselves, they may still want it...
-            // Stick to approved for "generated documents"; also serve any attached file
-            // only if path exists and owner matches for their own upload always.
+        $kind = strtolower(trim((string) ($_GET['kind'] ?? 'employee')));
+        if ($kind !== 'review') {
+            $kind = 'employee';
         }
 
-        $relative = trim((string) ($request['attachment_path'] ?? ''));
+        $pathKey = $kind === 'review' ? 'review_attachment_path' : 'attachment_path';
+        $nameKey = $kind === 'review' ? 'review_attachment_name' : 'attachment_name';
+        $allowedFolder = $kind === 'review' ? UPLOAD_REQUEST_REVIEWS : UPLOAD_REQUEST_FORMS;
+
+        $relative = trim((string) ($request[$pathKey] ?? ''));
         if ($relative === '') {
             http_response_code(404);
             echo 'No document available for download.';
@@ -232,7 +240,7 @@ class EmployeeRequestPortalController extends EmployeePortalController
         }
 
         $relative = str_replace(['\\', "\0"], ['/', ''], $relative);
-        if (str_contains($relative, '..') || !str_starts_with($relative, UPLOAD_REQUEST_FORMS . '/')) {
+        if (str_contains($relative, '..') || !str_starts_with($relative, $allowedFolder . '/')) {
             http_response_code(404);
             echo 'Invalid document path.';
             exit;
@@ -245,7 +253,7 @@ class EmployeeRequestPortalController extends EmployeePortalController
             exit;
         }
 
-        $downloadName = (string) ($request['attachment_name'] ?? basename($relative));
+        $downloadName = (string) ($request[$nameKey] ?? basename($relative));
         $downloadName = preg_replace('/[^\w.\- ()]+/u', '_', $downloadName) ?: 'document';
 
         header('Content-Type: application/octet-stream');
@@ -265,8 +273,10 @@ class EmployeeRequestPortalController extends EmployeePortalController
         $id = (int) ($request['id'] ?? 0);
         $status = (string) ($request['status'] ?? '');
         $hasAttachment = trim((string) ($request['attachment_path'] ?? '')) !== '';
-        // Download: own supporting file always, or after decision; prefer surface when approved.
+        $hasReviewAttachment = trim((string) ($request['review_attachment_path'] ?? '')) !== '';
+        // Download: own supporting file always; HR review doc when present (after decision).
         $canDownload = $hasAttachment;
+        $canDownloadReview = $hasReviewAttachment && $status !== REQUEST_STATUS_PENDING;
 
         return [
             'id'                 => $id,
@@ -300,6 +310,11 @@ class EmployeeRequestPortalController extends EmployeePortalController
                 ? url('employee/requests/attachment/' . $id)
                 : null,
             'has_attachment'     => $hasAttachment,
+            'review_attachment_name' => (string) ($request['review_attachment_name'] ?? 'HR supporting document'),
+            'review_attachment_url'  => $canDownloadReview
+                ? url('employee/requests/attachment/' . $id . '?kind=review')
+                : null,
+            'has_review_attachment'  => $canDownloadReview,
             'is_approved'        => $status === REQUEST_STATUS_APPROVED,
         ];
     }
